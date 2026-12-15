@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>navbot</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f14'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%234fd1c5' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%234fd1c5'/%3E%3C/svg%3E">
+</head>
+<body>
+<button class="maps-tab" id="maps-tab" type="button">Maps</button>
+<button class="maps-tab missions-tab" id="missions-tab" type="button">Missions</button>
+<div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+<aside class="drawer" id="maps-drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Maps</h2>
+    <button class="btn" id="maps-close" type="button">Close</button>
+  </div>
+
+  <div class="mapping-panel" id="mapping-panel" hidden>
+    <div class="mapping-title">Mapping <strong id="mapping-name"></strong></div>
+    <p class="muted" id="mapping-note">Drive with teleop. Stop saves the map and restarts navigation; use Set pose to re-localize.</p>
+    <button class="btn danger" id="mapping-stop" type="button">Stop &amp; save</button>
+  </div>
+
+  <div class="map-list" id="map-list"></div>
+
+  <div class="new-map">
+    <label for="new-map-name">New map</label>
+    <div class="new-map-row">
+      <input id="new-map-name" type="text" maxlength="40"
+             placeholder="map-name" autocomplete="off" spellcheck="false">
+      <button class="btn primary" id="new-map-btn" type="button">Create</button>
+    </div>
+    <p class="muted">Creates a new RTAB-Map database. Drive with teleop, then stop to save.</p>
+  </div>
+
+  <p class="drawer-msg" id="maps-msg"></p>
+</aside>
+<aside class="drawer" id="missions-drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Missions</h2>
+    <button class="btn" id="missions-close" type="button">Close</button>
+  </div>
+
+  <p class="muted" id="missions-note">Missions are saved per map. Select a saved map before creating one.</p>
+
+  <div class="map-list" id="mission-list"></div>
+
+  <div class="new-map">
+    <label for="new-mission-name">New mission</label>
+    <div class="new-map-row">
+      <input id="new-mission-name" type="text" maxlength="40"
+             placeholder="mission-name" autocomplete="off" spellcheck="false">
+      <button class="btn primary" id="new-mission-btn" type="button">Create</button>
+    </div>
+    <p class="muted">Bound to the active map. Click to add a waypoint, left-drag to move it, middle-drag to rotate it, then Save.</p>
+  </div>
+
+  <p class="drawer-msg" id="missions-msg"></p>
+</aside>
+<main>
+  <header class="top">
+    <div class="brand">
+      <span class="dot" id="conn-dot" aria-hidden="true"></span>
+      <h1>navbot</h1>
+      <span class="sub">rpi5</span>
+    </div>
+    <div class="pills">
+      <span class="pill" id="mode-pill">unknown</span>
+      <span class="pill" id="online-pill">connecting</span>
+    </div>
+  </header>
+
+  <section class="grid">
+    <article class="card">
+      <h2>Pose</h2>
+      <div class="big">
+        <span id="pose-x">—</span><span class="unit">m</span>
+        <span class="sep">,</span>
+        <span id="pose-y">—</span><span class="unit">m</span>
+      </div>
+      <div class="row"><span>yaw</span><strong id="pose-yaw">—</strong></div>
+    </article>
+
+    <article class="card">
+      <h2>Status</h2>
+      <div class="row"><span>localized</span><strong id="localized">—</strong></div>
+      <div class="row"><span>nav2</span><strong id="nav2">—</strong></div>
+      <div class="row"><span>goal</span><strong id="goal-state">idle</strong></div>
+      <div class="row"><span>distance</span><strong id="goal-distance">—</strong></div>
+      <div class="row"><span>mission</span><strong id="mission-state">idle</strong></div>
+    </article>
+
+    <article class="card mapcard">
+      <h2>
+        Map <span class="muted" id="map-name"></span>
+        <span class="map-actions">
+          <button id="pose-btn" class="btn pose" type="button" disabled>Set pose</button>
+          <button id="place-btn" class="btn" type="button" disabled>Set waypoint</button>
+          <button id="cancel-btn" class="btn danger" type="button" hidden>Cancel goal</button>
+          <button id="loop-mission-btn" class="btn" type="button" hidden>Loop mission</button>
+          <button id="cancel-mission-btn" class="btn danger" type="button" hidden>Cancel mission</button>
+        </span>
+      </h2>
+      <div class="mapwrap">
+        <span class="map-empty" id="map-empty">no map</span>
+        <div class="map-stage" id="map-stage" hidden>
+          <img id="map-img" alt="map preview">
+          <div class="map-overlay">
+            <svg class="mission-lines" id="mission-lines" aria-hidden="true" hidden></svg>
+            <div class="mission-markers" id="mission-markers" aria-hidden="true"></div>
+            <div class="robot-marker" id="robot-marker" aria-hidden="true" hidden></div>
+            <div class="target-marker" id="target-marker" aria-hidden="true" hidden>
+              <span class="target-heading" id="target-heading"></span>
+            </div>
+            <div class="pose-marker" id="pose-marker" aria-hidden="true" hidden>
+              <span class="pose-heading" id="pose-heading"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="goalbar" id="goalbar" hidden>
+        <span id="goal-coords">—</span>
+        <span id="goal-heading"></span>
+        <span class="spacer"></span>
+        <button id="clear-btn" class="btn" type="button" disabled>Clear</button>
+      </div>
+      <div class="goalbar missionbar" id="mission-editbar" hidden>
+        <span id="mission-edit-label">—</span>
+        <span class="spacer"></span>
+        <button id="mission-undo-btn" class="btn" type="button">Undo</button>
+        <button id="mission-clear-btn" class="btn" type="button">Clear</button>
+        <button id="mission-save-btn" class="btn primary" type="button">Save</button>
+        <button id="mission-discard-btn" class="btn danger" type="button">Cancel</button>
+      </div>
+      <div class="goalbar missionbar" id="missionbar" hidden>
+        <span id="mission-label">—</span>
+        <span id="mission-progress"></span>
+        <span class="spacer"></span>
+        <button id="mission-pause-btn" class="btn" type="button">Pause</button>
+        <button id="mission-resume-btn" class="btn" type="button">Resume</button>
+        <button id="mission-cancel-btn" class="btn danger" type="button">Cancel</button>
+      </div>
+      <p class="hint" id="hint"></p>
+    </article>
+  </section>
+
+  <footer>
+    <span id="updated">waiting for data</span>
+  </footer>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
