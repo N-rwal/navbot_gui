@@ -15,6 +15,20 @@ npm run build      # type-check + emit static dist/
 
 Override the dev API target with `NAVUI_API_TARGET=http://host:8080 npm run dev`.
 
+## Run locally with Docker
+
+The image builds the static UI and serves it with nginx, proxying `/api/` to a
+robot agent reachable from the container (LAN/VPN):
+
+```bash
+NAVBOT_AGENT_URL=http://10.10.0.75:8080 docker compose up -d --build
+# UI: http://localhost:8088  (change host port with NAVUI_PORT=...)
+```
+
+The default `NAVBOT_AGENT_URL` is `http://10.10.0.75:8080`; point it at any
+robot agent, e.g. `http://192.168.123.170:8080`. The browser only needs access
+to the local UI port; the container proxies to the robot on the LAN.
+
 ## Deploy
 
 Production nginx serves `/var/www/navui` as the web root. Publish the contents of

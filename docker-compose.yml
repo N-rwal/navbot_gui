@@ -1,0 +1,9 @@
+services:
+  navui:
+    build: .
+    image: navbot-gui:local
+    ports:
+      - "${NAVUI_PORT:-8088}:80"
+    environment:
+      NAVBOT_AGENT_URL: ${NAVBOT_AGENT_URL:-http://10.10.0.75:8080}
+    restart: unless-stopped
