@@ -8,6 +8,7 @@ import { openDrawer, closeDrawer, createMap, stopMapping, refreshMaps, renderMap
 import { openMissionsDrawer, closeMissionsDrawer, createMission, undoMissionWaypoint, clearMissionWaypoints, saveMissionEdit, discardMissionEdit, missionControl, refreshMissions, renderMissionDrawer } from './missions';
 import { togglePlacing, togglePose, clearTarget, cancelGoal } from './goal';
 import { initEditor } from './editor';
+import { initCamera } from './camera';
 
 let inFlight = false;
 
@@ -113,6 +114,7 @@ export async function tick() {
 
 // event wiring
 initEditor();
+initCamera();
 $('pose-btn').addEventListener('click', togglePose);
 $('place-btn').addEventListener('click', togglePlacing);
 $('clear-btn').addEventListener('click', clearTarget);

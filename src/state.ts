@@ -34,6 +34,7 @@ export const state: AppState = {
   drawerMsgUntil: 0,
   poseMode: false,
   poseTarget: null,
+  cameraOpen: false,
   liveMapAt: 0,
   lastMode: null,
 };

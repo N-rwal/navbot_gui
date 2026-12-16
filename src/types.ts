@@ -196,6 +196,7 @@ export interface AppState {
   drawerMsgUntil: number;
   poseMode: boolean;
   poseTarget: TargetPose | null;
+  cameraOpen: boolean;
   liveMapAt: number;
   lastMode: string | null;
 }

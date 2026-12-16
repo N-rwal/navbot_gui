@@ -92,7 +92,7 @@
       <div class="row"><span>mission</span><strong id="mission-state">idle</strong></div>
     </article>
 
-    <article class="card mapcard">
+    <article class="card mapcard" id="mapcard">
       <h2>
         Map <span class="muted" id="map-name"></span>
         <span class="map-actions">
@@ -101,6 +101,7 @@
           <button id="cancel-btn" class="btn danger" type="button" hidden>Cancel goal</button>
           <button id="loop-mission-btn" class="btn" type="button" hidden>Loop mission</button>
           <button id="cancel-mission-btn" class="btn danger" type="button" hidden>Cancel mission</button>
+          <button id="video-toggle-btn" class="btn" type="button">Show camera</button>
         </span>
       </h2>
       <div class="mapwrap">
@@ -143,6 +144,13 @@
         <button id="mission-cancel-btn" class="btn danger" type="button">Cancel</button>
       </div>
       <p class="hint" id="hint"></p>
+    </article>
+
+    <article class="card videocard" id="video-card" hidden>
+      <h2>Camera</h2>
+      <div class="videowrap">
+        <iframe id="camera-frame" title="Live camera" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>
+      </div>
     </article>
   </section>
 

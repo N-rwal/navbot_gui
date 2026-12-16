@@ -2,8 +2,20 @@ services:
   navui:
     build: .
     image: navbot-gui:local
+    depends_on:
+      - camera
     ports:
       - "${NAVUI_PORT:-8088}:80"
     environment:
       NAVBOT_AGENT_URL: ${NAVBOT_AGENT_URL:-http://10.10.0.75:8080}
+      NAVBOT_CAMERA_UPSTREAM: ${NAVBOT_CAMERA_UPSTREAM:-http://camera:1984}
     restart: unless-stopped
+
+  camera:
+    image: alexxit/go2rtc:1.11.0
+    restart: unless-stopped
+    environment:
+      NAVBOT_CAMERA_URL: ${NAVBOT_CAMERA_URL:-}
+    volumes:
+      - ./docker/go2rtc-entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
