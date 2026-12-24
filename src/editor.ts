@@ -1,7 +1,7 @@
 import type { DragMode } from './types';
 import { state, missionActiveNow } from './state';
 import { $, setHint } from './dom';
-import { mapPointFromScreen, screenFromMapPoint, insideMap, updateControls, placeMarkers, updateGoalBar, canSend } from './view';
+import { mapPointFromScreen, screenFromMapPoint, insideMap, updateControls, placeMarkers, updateGoalBar, canSend, setMapPan, zoomMapAt } from './view';
 import { applyInitialPose, sendGoal } from './goal';
 
 export function stageRect() {
@@ -82,22 +82,40 @@ export function onPointerDown(event) {
   }
 
   if (mouse && event.button !== 0) return;
-  if (state.sending || (state.goal && state.goal.active) ||
-      missionActiveNow(state.lastStatus)) return;
+  const blocked = state.sending ||
+    Boolean(state.goal && state.goal.active) ||
+    missionActiveNow(state.lastStatus);
 
   let mode: DragMode | null = null;
-  if (state.poseMode) {
+  if (!blocked && state.poseMode) {
     mode = 'pose';
-  } else if (state.target) {
+  } else if (!blocked && state.target) {
     const tp = targetScreen();
     if (tp && Math.hypot(event.clientX - tp.x, event.clientY - tp.y) <= 24) {
       mode = 'yaw';
     }
   }
-  if (!mode && state.placing) {
+  if (!mode && !blocked && state.placing) {
     mode = 'place';
   }
-  if (!mode) return;
+  if (!mode) {
+    const view = state.mapView;
+    if (!view) return;
+    state.drag = {
+      mode: 'pan',
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      rect,
+      moved: false,
+      startPanX: view.panX,
+      startPanY: view.panY,
+    };
+    try { $('map-stage').setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+    $('map-stage').classList.add('dragging');
+    event.preventDefault();
+    return;
+  }
 
   if (mode === 'pose') {
     const pose = state.pose;
@@ -133,6 +151,17 @@ export function onPointerDown(event) {
 export function onPointerMove(event) {
   if (!state.drag || event.pointerId !== state.drag.pointerId) return;
   if (!state.map) return;
+  if (state.drag.mode === 'pan') {
+    const dx = event.clientX - state.drag.startX;
+    const dy = event.clientY - state.drag.startY;
+    if (Math.hypot(dx, dy) > 3) state.drag.moved = true;
+    setMapPan(
+      (state.drag.startPanX || 0) + dx,
+      (state.drag.startPanY || 0) + dy,
+    );
+    event.preventDefault();
+    return;
+  }
   const world = mapPointFromScreen(event.clientX, event.clientY);
   if (!world) return;
   const moved = Math.hypot(
@@ -191,6 +220,11 @@ export function finishDrag(event) {
   state.drag = null;
   stage.classList.remove('dragging');
 
+  if (mode === 'pan') {
+    event.preventDefault();
+    return;
+  }
+
   if (mode === 'mission-move' || mode === 'mission-rotate' ||
       mode === 'mission-add') {
     if (state.missionEdit) state.missionEdit.dirty = true;
@@ -235,4 +269,11 @@ export function initEditor(): void {
   stage.addEventListener('auxclick', (event) => {
     if (event.button === 1) event.preventDefault();
   });
+  const wrap = $('mapwrap');
+  wrap.addEventListener('wheel', (event) => {
+    if (!state.map || stage.hidden) return;
+    event.preventDefault();
+    const factor = Math.exp(-event.deltaY * 0.0015);
+    zoomMapAt(event.clientX, event.clientY, factor);
+  }, { passive: false });
 }

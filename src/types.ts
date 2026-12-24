@@ -144,6 +144,16 @@ export interface MissionEdit {
   dirty: boolean;
 }
 
+export interface CameraInfo {
+  id: number;
+  robot_id: number;
+  name: string;
+  stream: string;
+  stream_ready?: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
 export interface MapView {
   scale: number;
   stageW: number;
@@ -151,9 +161,19 @@ export interface MapView {
   cx: number;
   cy: number;
   yaw: number;
+  zoom: number;
+  panX: number;
+  panY: number;
+  fitScale: number;
+  widthM: number;
+  heightM: number;
+  wrapW: number;
+  wrapH: number;
+  key: string;
 }
 
 export type DragMode =
+  | 'pan'
   | 'pose'
   | 'yaw'
   | 'place'
@@ -171,6 +191,8 @@ export interface DragState {
   wpIndex?: number;
   offsetX?: number;
   offsetY?: number;
+  startPanX?: number;
+  startPanY?: number;
 }
 
 export interface AppState {
@@ -205,6 +227,7 @@ export interface AppState {
   poseMode: boolean;
   poseTarget: TargetPose | null;
   cameraOpen: boolean;
+  camerasOpen: boolean;
   systemOpen: boolean;
   systemInfo: SystemInfo | null;
   systemBusy: boolean;

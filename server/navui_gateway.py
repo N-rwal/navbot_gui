@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 DB_PATH = os.environ.get("NAVUI_DB", "/var/lib/navui/navui.db")
 HOST = os.environ.get("NAVUI_HOST", "127.0.0.1")
@@ -27,6 +27,7 @@ PROBE_TIMEOUT = float(os.environ.get("NAVUI_PROBE_TIMEOUT", "3"))
 MAX_BODY = int(os.environ.get("NAVUI_MAX_BODY", str(16 * 1024 * 1024)))
 BLOBS_DIR = Path(os.environ.get("NAVUI_BLOBS_DIR") or str(Path(DB_PATH).parent / "blobs"))
 MAX_MAP_BUNDLE_BYTES = int(os.environ.get("NAVUI_MAX_MAP_BUNDLE", str(200 * 1024 * 1024)))
+GO2RTC_URL = os.environ.get("NAVUI_GO2RTC_URL", "http://127.0.0.1:1984").rstrip("/")
 
 PROXY_RE = re.compile(r"^/api/v1/robots/(\d+)/proxy(?:/(.*))?$")
 ROBOT_RE = re.compile(r"^/api/v1/robots/(\d+)$")
@@ -38,6 +39,8 @@ MAP_NAME_RE = re.compile(r"^maps/[a-z0-9][a-z0-9_-]{0,39}$")
 LIB_MAP_RE = re.compile(r"^/api/v1/library/maps/(.+)$")
 PULL_MAPS_RE = re.compile(r"^/api/v1/library/maps/pull/(\d+)$")
 PUSH_MAP_RE = re.compile(r"^/api/v1/library/maps/(.+)/push/(\d+)$")
+CAM_RE = re.compile(r"^/api/v1/robots/(\d+)/cameras$")
+CAM_ID_RE = re.compile(r"^/api/v1/robots/(\d+)/cameras/(\d+)$")
 
 
 def db_connect() -> sqlite3.Connection:
@@ -68,6 +71,24 @@ def init_db() -> None:
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL
             )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS robot_cameras (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                robot_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_robot_cameras_name
+            ON robot_cameras(robot_id, name)
             """
         )
         conn.execute(
@@ -177,6 +198,80 @@ def public_robot(row: sqlite3.Row) -> dict:
         "auth": has_auth,
         "meta": meta,
     }
+
+
+def camera_stream_name(camera_id: int) -> str:
+    return f"navui_cam_{camera_id}"
+
+
+def public_camera(row: sqlite3.Row, stream_ready: bool | None = None) -> dict:
+    item = {
+        "id": row["id"],
+        "robot_id": row["robot_id"],
+        "name": row["name"],
+        "stream": camera_stream_name(row["id"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    if stream_ready is not None:
+        item["stream_ready"] = bool(stream_ready)
+    return item
+
+
+def go2rtc_request(method: str, path: str, timeout: float = 5.0) -> tuple[int, bytes]:
+    request = urllib.request.Request(GO2RTC_URL + path, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            body = exc.read()
+        except Exception:
+            body = b""
+        return exc.code, body
+
+
+def go2rtc_streams() -> set[str]:
+    status, body = go2rtc_request("GET", "/api/streams")
+    if status != 200:
+        raise RuntimeError(f"go2rtc /api/streams HTTP {status}")
+    data = json.loads(body.decode("utf-8"))
+    return set(data.keys()) if isinstance(data, dict) else set()
+
+
+def ensure_go2rtc_stream(row: sqlite3.Row) -> bool:
+    stream = camera_stream_name(row["id"])
+    try:
+        if stream in go2rtc_streams():
+            return True
+    except Exception:
+        return False
+    query = urlencode({"name": stream, "src": row["url"]})
+    try:
+        go2rtc_request("PUT", "/api/streams?" + query)
+        return stream in go2rtc_streams()
+    except Exception:
+        return False
+
+
+def remove_go2rtc_stream(camera_id: int) -> None:
+    stream = camera_stream_name(camera_id)
+    try:
+        go2rtc_request("DELETE", "/api/streams?" + urlencode({"src": stream}))
+    except Exception:
+        pass
+
+
+def validate_camera(name: object, url: object) -> tuple[str, str]:
+    clean_name = str(name or "").strip()
+    if not clean_name or len(clean_name) > 40 or any(ord(ch) < 32 for ch in clean_name):
+        raise ValueError("Camera name must be 1-40 characters")
+    clean_url = str(url or "").strip()
+    if not clean_url or any(ch.isspace() for ch in clean_url):
+        raise ValueError("Camera URL is required")
+    if not re.match(r"^(rtsp|rtsps|http|https)://", clean_url, re.I):
+        raise ValueError("Camera URL must start with rtsp://, rtsps://, http:// or https://")
+    return clean_name, clean_url
 
 
 def map_files_digest(files: dict[str, bytes]) -> str:
@@ -529,6 +624,28 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self.send_json(405, {"detail": "Method not allowed"})
             return
 
+        match = CAM_RE.match(path)
+        if match:
+            robot_id = int(match.group(1))
+            if method == "GET":
+                self.list_robot_cameras(robot_id)
+            elif method == "POST":
+                self.create_robot_camera(robot_id)
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
+        match = CAM_ID_RE.match(path)
+        if match:
+            robot_id, camera_id = int(match.group(1)), int(match.group(2))
+            if method == "PUT":
+                self.update_robot_camera(robot_id, camera_id)
+            elif method == "DELETE":
+                self.delete_robot_camera(robot_id, camera_id)
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
         match = PROXY_RE.match(path)
         if match:
             robot_id = int(match.group(1))
@@ -636,11 +753,132 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
     def delete_robot(self, robot_id: int) -> None:
         with db_connect() as conn:
+            cameras = conn.execute(
+                "SELECT id FROM robot_cameras WHERE robot_id = ?", (robot_id,)
+            ).fetchall()
             cur = conn.execute("DELETE FROM robots WHERE id = ?", (robot_id,))
+            if cur.rowcount:
+                conn.execute(
+                    "DELETE FROM robot_cameras WHERE robot_id = ?", (robot_id,)
+                )
             conn.commit()
         if cur.rowcount == 0:
             self.send_json(404, {"detail": "Robot not found"})
             return
+        for camera in cameras:
+            remove_go2rtc_stream(camera["id"])
+        self.send_json(200, {"ok": True})
+
+    def list_robot_cameras(self, robot_id: int) -> None:
+        with db_connect() as conn:
+            robot = conn.execute(
+                "SELECT id FROM robots WHERE id = ?", (robot_id,)
+            ).fetchone()
+            if not robot:
+                self.send_json(404, {"detail": "Robot not found"})
+                return
+            rows = conn.execute(
+                "SELECT * FROM robot_cameras WHERE robot_id = ? ORDER BY id",
+                (robot_id,),
+            ).fetchall()
+        try:
+            known = go2rtc_streams()
+        except Exception:
+            known = set()
+        cameras = []
+        for row in rows:
+            stream = camera_stream_name(row["id"])
+            ready = stream in known
+            if not ready:
+                ensure_go2rtc_stream(row)
+                try:
+                    ready = stream in go2rtc_streams()
+                except Exception:
+                    ready = False
+            cameras.append(public_camera(row, ready))
+        self.send_json(200, {"cameras": cameras})
+
+    def create_robot_camera(self, robot_id: int) -> None:
+        payload = self.read_json()
+        if payload is None:
+            return
+        with db_connect() as conn:
+            robot = conn.execute(
+                "SELECT id FROM robots WHERE id = ?", (robot_id,)
+            ).fetchone()
+        if not robot:
+            self.send_json(404, {"detail": "Robot not found"})
+            return
+        try:
+            name, url = validate_camera(payload.get("name"), payload.get("url"))
+        except ValueError as exc:
+            self.send_json(400, {"detail": str(exc)})
+            return
+        now = time.time()
+        try:
+            with db_connect() as conn:
+                cur = conn.execute(
+                    "INSERT INTO robot_cameras (robot_id, name, url, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (robot_id, name, url, now, now),
+                )
+                conn.commit()
+                row = conn.execute(
+                    "SELECT * FROM robot_cameras WHERE id = ?", (cur.lastrowid,)
+                ).fetchone()
+        except sqlite3.IntegrityError:
+            self.send_json(409, {"detail": "A camera with this name already exists on the robot"})
+            return
+        ready = ensure_go2rtc_stream(row)
+        self.send_json(201, {"camera": public_camera(row, ready)})
+
+    def update_robot_camera(self, robot_id: int, camera_id: int) -> None:
+        payload = self.read_json()
+        if payload is None:
+            return
+        with db_connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM robot_cameras WHERE id = ? AND robot_id = ?",
+                (camera_id, robot_id),
+            ).fetchone()
+        if not row:
+            self.send_json(404, {"detail": "Camera not found"})
+            return
+        try:
+            name, url = validate_camera(
+                payload.get("name") or row["name"],
+                payload.get("url") or row["url"],
+            )
+        except ValueError as exc:
+            self.send_json(400, {"detail": str(exc)})
+            return
+        try:
+            with db_connect() as conn:
+                conn.execute(
+                    "UPDATE robot_cameras SET name = ?, url = ?, updated_at = ? WHERE id = ?",
+                    (name, url, time.time(), camera_id),
+                )
+                conn.commit()
+                updated = conn.execute(
+                    "SELECT * FROM robot_cameras WHERE id = ?", (camera_id,)
+                ).fetchone()
+        except sqlite3.IntegrityError:
+            self.send_json(409, {"detail": "A camera with this name already exists on the robot"})
+            return
+        remove_go2rtc_stream(camera_id)
+        ready = ensure_go2rtc_stream(updated)
+        self.send_json(200, {"camera": public_camera(updated, ready)})
+
+    def delete_robot_camera(self, robot_id: int, camera_id: int) -> None:
+        with db_connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM robot_cameras WHERE id = ? AND robot_id = ?",
+                (camera_id, robot_id),
+            )
+            conn.commit()
+        if cur.rowcount == 0:
+            self.send_json(404, {"detail": "Camera not found"})
+            return
+        remove_go2rtc_stream(camera_id)
         self.send_json(200, {"ok": True})
 
     def list_library_maps(self) -> None:

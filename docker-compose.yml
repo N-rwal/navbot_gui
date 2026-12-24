@@ -16,10 +16,13 @@ services:
     image: python:3.13-slim
     command: ["python3", "/app/server/navui_gateway.py"]
     restart: unless-stopped
+    depends_on:
+      - camera
     environment:
       NAVUI_DB: /data/navui.db
       NAVUI_HOST: 0.0.0.0
       NAVUI_PORT: "8090"
+      NAVUI_GO2RTC_URL: ${NAVUI_GO2RTC_URL:-http://camera:1984}
     volumes:
       - ./server:/app/server:ro
       - navui-data:/data

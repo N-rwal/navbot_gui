@@ -19,9 +19,12 @@ nginx on PVE CT 120 `navui` (`10.10.0.50`).
   `/api/v1/robots/<id>/proxy/...`. Picker admin calls (`/api/v1/robots`
   GET/POST/PUT/DELETE) are same-origin in `src/robots.ts`.
 - State is in `src/state.ts`; drawers are `maps.ts`, `missions.ts`, `system.ts`,
-  `library.ts`; camera iframe in `camera.ts`; rendering/edit helpers in
-  `view.ts`/`editor.ts`. Library gateway calls are `/api/v1/library/missions...`
-  (not under the active-robot proxy); robot missions/maps for source/presence
+  `library.ts`, `cameras.ts`; player/selection in `camera.ts`; rendering/edit
+  helpers in `view.ts`/`editor.ts`. `layoutMapStage` now owns zoom/pan
+  (`state.mapView`); `editor.ts` pans on drag when not editing/placing and zooms
+  on wheel via `zoomMapAt`. Library gateway calls are `/api/v1/library/...`
+  (not under the active-robot proxy); camera admin calls are
+  `/api/v1/robots/<id>/cameras...`; robot missions/maps for source/presence
   checks go through the proxy via `getJSON`.
 
 ## Local Docker / dev
@@ -52,6 +55,12 @@ nginx on PVE CT 120 `navui` (`10.10.0.50`).
   refuses if library missions use it. Robot map bundle endpoints live in
   `navbot_docker` `core/agent` + core/scripts/navbot-moded.py. Robot CRUD goes
   through the proxy.
+- Cameras: `robot_cameras` table (robot_id, name, url) on the gateway; URLs are
+  server-side only. Gateway registers `navui_cam_<id>` in go2rtc dynamically via
+  `NAVUI_GO2RTC_URL` (lazy on camera list; PUT adds, DELETE `?src=<stream>`
+  removes — ignore go2rtc 400 when its config is read-only). CT `/etc/go2rtc`
+  has no static camera stream now; local compose points gateway at
+  `http://camera:1984`.
 - Do not commit/deploy unrelated dirty work without checking; the working tree
   often has WIP (e.g. system drawer).
 - Gateway deploy: push `server/navui_gateway.py` to

@@ -8,7 +8,8 @@ import { openDrawer, closeDrawer, createMap, stopMapping, refreshMaps, renderMap
 import { openMissionsDrawer, closeMissionsDrawer, createMission, undoMissionWaypoint, clearMissionWaypoints, saveMissionEdit, discardMissionEdit, missionControl, refreshMissions, renderMissionDrawer } from './missions';
 import { togglePlacing, togglePose, clearTarget, cancelGoal } from './goal';
 import { initEditor } from './editor';
-import { initCamera } from './camera';
+import { initCamera, loadCameras } from './camera';
+import { openCamerasDrawer, closeCamerasDrawer, initCameras } from './cameras';
 import { openSystemDrawer, closeSystemDrawer, renderSystemDrawer, initSystem } from './system';
 import { openLibraryDrawer, closeLibraryDrawer, initLibrary } from './library';
 import { initRobots } from './robots';
@@ -119,6 +120,7 @@ export async function tick() {
 // event wiring
 initEditor();
 initCamera();
+initCameras();
 initSystem();
 initLibrary();
 $('pose-btn').addEventListener('click', togglePose);
@@ -129,6 +131,7 @@ $('maps-tab').addEventListener('click', () => {
   if (state.missionsOpen) closeMissionsDrawer();
   if (state.systemOpen) closeSystemDrawer();
   if (state.libraryOpen) closeLibraryDrawer();
+  if (state.camerasOpen) closeCamerasDrawer();
   openDrawer();
 });
 $('maps-close').addEventListener('click', closeDrawer);
@@ -136,19 +139,29 @@ $('missions-tab').addEventListener('click', () => {
   if (state.mapsOpen) closeDrawer();
   if (state.systemOpen) closeSystemDrawer();
   if (state.libraryOpen) closeLibraryDrawer();
+  if (state.camerasOpen) closeCamerasDrawer();
   openMissionsDrawer();
 });
 $('system-tab').addEventListener('click', () => {
   if (state.mapsOpen) closeDrawer();
   if (state.missionsOpen) closeMissionsDrawer();
   if (state.libraryOpen) closeLibraryDrawer();
+  if (state.camerasOpen) closeCamerasDrawer();
   openSystemDrawer();
 });
 $('library-tab').addEventListener('click', () => {
   if (state.mapsOpen) closeDrawer();
   if (state.missionsOpen) closeMissionsDrawer();
   if (state.systemOpen) closeSystemDrawer();
+  if (state.camerasOpen) closeCamerasDrawer();
   openLibraryDrawer();
+});
+$('cameras-tab').addEventListener('click', () => {
+  if (state.mapsOpen) closeDrawer();
+  if (state.missionsOpen) closeMissionsDrawer();
+  if (state.systemOpen) closeSystemDrawer();
+  if (state.libraryOpen) closeLibraryDrawer();
+  openCamerasDrawer();
 });
 $('missions-close').addEventListener('click', closeMissionsDrawer);
 $('drawer-backdrop').addEventListener('click', () => {
@@ -156,6 +169,7 @@ $('drawer-backdrop').addEventListener('click', () => {
   closeMissionsDrawer();
   closeSystemDrawer();
   closeLibraryDrawer();
+  closeCamerasDrawer();
 });
 $('new-map-btn').addEventListener('click', createMap);
 $('new-map-name').addEventListener('keydown', (event) => {
@@ -181,15 +195,17 @@ document.addEventListener('keydown', (event) => {
     if (state.missionsOpen) closeMissionsDrawer();
     if (state.systemOpen) closeSystemDrawer();
     if (state.libraryOpen) closeLibraryDrawer();
+    if (state.camerasOpen) closeCamerasDrawer();
   }
 });
-window.addEventListener('resize', layoutMapStage);
+window.addEventListener('resize', () => layoutMapStage());
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) tick();
 });
 
 setTick(tick);
 initRobots().finally(() => {
+  loadCameras();
   refreshMaps(true);
   refreshMissions(true).finally(tick);
 });

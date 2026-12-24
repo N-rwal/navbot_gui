@@ -108,6 +108,20 @@ main {
 .mapcard { grid-column: span 2; }
 .mapcard.with-video { grid-column: auto; }
 
+@media (min-width: 1000px) {
+  body.camera-open main { width: min(1660px, 100% - 32px); }
+  body.camera-open .grid {
+    grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+    grid-template-areas:
+      "pose status"
+      "map camera";
+  }
+  body.camera-open .pose-card { grid-area: pose; }
+  body.camera-open .status-card { grid-area: status; }
+  body.camera-open .mapcard { grid-area: map; }
+  body.camera-open .videocard { grid-area: camera; align-self: start; }
+}
+
 .videocard { display: flex; flex-direction: column; min-width: 0; }
 .videocard[hidden] { display: none; }
 
@@ -189,6 +203,13 @@ main {
 .big .unit { font-size: 14px; color: var(--muted); margin-left: 3px; }
 .big .sep { color: var(--muted); margin: 0 6px; }
 
+.pose-card #pose-yaw {
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text);
+}
+
 .mapwrap {
   position: relative;
   display: flex;
@@ -204,9 +225,11 @@ main {
 }
 
 .map-stage {
-  position: relative;
+  position: absolute;
   line-height: 0;
   touch-action: none;
+  cursor: grab;
+  will-change: left, top, width, height;
 }
 
 .map-stage.placing { cursor: crosshair; }
@@ -418,12 +441,12 @@ footer {
   z-index: 20;
   writing-mode: vertical-rl;
   transform: rotate(180deg);
-  border: 1px solid var(--border);
+  border: 1px solid #2a394a;
   border-left: 0;
   border-radius: 0 8px 8px 0;
-  background: #0f1720;
-  color: var(--muted);
-  font: 11px var(--mono);
+  background: #121b25;
+  color: #c6d3e2;
+  font: 600 11px var(--mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   padding: 12px 6px;
@@ -435,6 +458,7 @@ footer {
 .missions-tab { top: 232px; }
 .system-tab { top: 336px; }
 .library-tab { top: 440px; }
+.cameras-tab { top: 544px; }
 
 #library-pull-btn {
   width: 100%;
@@ -579,6 +603,14 @@ footer {
   border-top: 1px solid var(--border);
 }
 
+.drawer-head + .new-map {
+  padding-top: 0;
+  border-top: 0;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
 .new-map label {
   display: block;
   color: var(--muted);
@@ -608,6 +640,13 @@ footer {
   outline: none;
   border-color: var(--ok);
 }
+
+.camera-form input { width: 100%; }
+.camera-form .new-map-row input { width: auto; }
+.camera-form #camera-new-url { margin-bottom: 8px; }
+.camera-form > .btn { width: 100%; }
+.camera-form label { margin-top: 8px; }
+.camera-form label:first-child { margin-top: 0; }
 
 .drawer-msg {
   min-height: 1.2em;

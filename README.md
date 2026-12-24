@@ -32,13 +32,15 @@ docker compose up -d --build
 Robots are managed from the UI's **ROBOT ▾** picker; credentials stay in the
 gateway DB. `docker compose down -v` resets the local robot DB.
 
-The compose stack also starts a `camera` service (go2rtc) for the live video
-panel. Set `NAVBOT_CAMERA_URL` (e.g. in `.env`, see `.env.example`) to the
-camera RTSP URL; it is proxied through the UI at `/cam/` and uses the MSE
-player (`/cam/stream.html?src=camera&mode=mse`). The toggle in the map actions
-hides/shows the panel and remembers the choice per browser; the panel is
-hidden by default (go2rtc only opens the RTSP connection while a viewer has it
-shown, and drops it when the last viewer disconnects).
+The compose stack also starts a `camera` service (go2rtc) for live video.
+Cameras are managed per robot in the **Cameras** drawer (see below); the
+gateway registers each camera as a dynamic go2rtc stream `navui_cam_<id>` on
+demand (`NAVUI_GO2RTC_URL`, default `http://camera:1984` in compose) and the
+UI plays `/cam/stream.html?src=navui_cam_<id>&mode=mse` through the `/cam/`
+proxy. `NAVBOT_CAMERA_URL` in `.env` is now only an optional legacy static
+`camera` stream and is unused by the UI. The camera panel opens on **Show
+camera** / **Watch**, remembers visibility per browser, and only connects while
+shown.
 
 ## Multiple robots / gateway
 
@@ -53,6 +55,18 @@ optional username/password/token fields (blank on edit keeps existing creds).
 Addresses accept raw IPs, LAN hostnames (`http://rpi5.home.arpa:8080`) or full
 URLs; bare host gets `:8080`. If DHCP changes an address, click Connect and edit
 the prefilled form. Agents no longer need CORS for browser access.
+
+## Cameras (per robot)
+
+The **Cameras** drawer manages cameras for the active robot: add/edit name +
+stream URL (`rtsp://`, `rtsps://`, `http://`, `https://`), **Watch** (selects
+the camera and opens the existing MSE player), or delete. URLs are stored in
+the gateway SQLite `robot_cameras` table and never returned to the browser
+(`GET/POST /api/v1/robots/<id>/cameras`, `PUT/DELETE
+/api/v1/robots/<id>/cameras/<camera-id>`); only `id`, `name`, `stream` and
+`stream_ready` are exposed. The selected camera is remembered per robot in
+`localStorage`; robots with no camera show a disabled **No camera** toggle.
+The old hardcoded go2rtc `camera` stream was migrated into Radxa's camera list.
 
 ## Library (central maps + missions)
 
@@ -78,6 +92,13 @@ SQLite + blob store:
 Robot-side map bundle export/import lives in `core/agent` + `navbot-moded` in
 `N-rwal/navbot_docker` (ready on both robots after commit `0f18567`).
 
+## Map controls
+
+Mouse wheel zooms around the cursor (0.75×–8×) and dragging the map pans while
+nothing else is being placed/edited; map interactions (pose/waypoint/mission
+editing) still take precedence. Opening the camera expands the page into a
+wider map+camera layout instead of squishing the map.
+
 ## Deploy
 
 Production nginx serves `/var/www/navui` and proxies `/api/` to the gateway on
@@ -96,6 +117,8 @@ mounted read-only into the `python:3.13-slim` container.
 
 - `src/main.ts` — boot, polling loop, render, event wiring
 - `src/robots.ts` — gateway robot list/editor, picker, proxy base selection
+- `src/camera.ts` — per-robot camera list/selection, MSE player toggle, layout
+- `src/cameras.ts` — Cameras drawer (add/edit/watch/delete per robot)
 - `src/library.ts` — central map + mission library drawer (pull/push/remove)
 - `src/api.ts` — typed fetch helpers and URL builders
 - `src/types.ts` — agent status/map/mission payload types

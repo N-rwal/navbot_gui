@@ -10,6 +10,7 @@ Group=navui
 Environment=NAVUI_DB=/var/lib/navui/navui.db
 Environment=NAVUI_HOST=127.0.0.1
 Environment=NAVUI_PORT=8090
+Environment=NAVUI_GO2RTC_URL=http://127.0.0.1:1984
 ExecStart=/usr/bin/python3 /opt/navui-gateway/navui_gateway.py
 Restart=on-failure
 RestartSec=2

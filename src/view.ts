@@ -56,13 +56,73 @@ export function setConnection(kind, label) {
   pill('online-pill', label, kind);
 }
 
-export function layoutMapStage() {
+export function applyMapView() {
+  const view = state.mapView;
+  if (!view) return;
   const stage = $('map-stage');
   const img = $('map-img');
+  const left = (view.wrapW - view.stageW) / 2 + view.panX;
+  const top = (view.wrapH - view.stageH) / 2 + view.panY;
+  stage.style.width = view.stageW + 'px';
+  stage.style.height = view.stageH + 'px';
+  stage.style.left = left + 'px';
+  stage.style.top = top + 'px';
+  img.style.position = 'absolute';
+  img.style.left = '0';
+  img.style.top = '0';
+  img.style.width = '100%';
+  img.style.height = '100%';
+  img.style.transform = 'none';
+}
+
+export function updateMapGeometry() {
+  const view = state.mapView;
+  if (!view) return;
+  view.scale = view.fitScale * view.zoom;
+  view.stageW = view.widthM * view.scale;
+  view.stageH = view.heightM * view.scale;
+  const maxPanX = Math.max(0, (view.stageW - view.wrapW) / 2);
+  const maxPanY = Math.max(0, (view.stageH - view.wrapH) / 2);
+  view.panX = Math.max(-maxPanX, Math.min(maxPanX, view.panX));
+  view.panY = Math.max(-maxPanY, Math.min(maxPanY, view.panY));
+  applyMapView();
+}
+
+export function setMapPan(panX, panY) {
+  const view = state.mapView;
+  if (!view) return;
+  view.panX = panX;
+  view.panY = panY;
+  updateMapGeometry();
+  placeMarkers();
+}
+
+export function zoomMapAt(clientX, clientY, factor) {
+  const view = state.mapView;
+  const wrap = $('mapwrap');
+  if (!view || !wrap) return;
+  const next = Math.max(0.75, Math.min(8, view.zoom * factor));
+  if (Math.abs(next - view.zoom) < 0.0001) return;
+  const rect = wrap.getBoundingClientRect();
+  const relX = clientX - (rect.left + view.wrapW / 2);
+  const relY = clientY - (rect.top + view.wrapH / 2);
+  const ratio = next / view.zoom;
+  view.panX = relX - (relX - view.panX) * ratio;
+  view.panY = relY - (relY - view.panY) * ratio;
+  view.zoom = next;
+  updateMapGeometry();
+  placeMarkers();
+}
+
+export function layoutMapStage(reset = false) {
+  const stage = $('map-stage');
+  const wrap = $('mapwrap');
   const map = state.map;
-  if (!map || !map.width || !map.height || !map.resolution) return;
-  const wrap = stage.parentElement;
-  const available = Math.max(120, ((wrap && wrap.clientWidth) || 320) - 2);
+  if (!map || !map.width || !map.height || !map.resolution) {
+    state.mapView = null;
+    return;
+  }
+  const available = Math.max(120, (wrap.clientWidth || 320) - 2);
   const maxHeight = Math.max(160, Math.min(window.innerHeight * 0.52, 540));
   const resolution = Number(map.resolution);
   const widthM = Number(map.width) * resolution;
@@ -71,24 +131,45 @@ export function layoutMapStage() {
     state.mapView = null;
     return;
   }
+  const fitScale = Math.min(available / widthM, maxHeight / heightM);
+  const fitW = widthM * fitScale;
+  const fitH = heightM * fitScale;
+  const wrapW = Math.max(120, wrap.clientWidth || 320);
+  const wrapH = Math.max(160, Math.ceil(fitH));
+  wrap.style.height = (wrapH + 2) + 'px';
+
   const origin = map.origin || [0, 0, 0];
   const oyaw = Number(origin[2]) || 0;
-  const scale = Math.min(available / widthM, maxHeight / heightM);
-  const stageW = widthM * scale;
-  const stageH = heightM * scale;
-  stage.style.width = stageW + 'px';
-  stage.style.height = stageH + 'px';
-  img.style.position = 'absolute';
-  img.style.left = '0';
-  img.style.top = '0';
-  img.style.width = stageW + 'px';
-  img.style.height = stageH + 'px';
-  img.style.transform = 'none';
   const cos = Math.cos(oyaw);
   const sin = Math.sin(oyaw);
   const cx = Number(origin[0]) + cos * (widthM / 2) - sin * (heightM / 2);
   const cy = Number(origin[1]) + sin * (widthM / 2) + cos * (heightM / 2);
-  state.mapView = { scale, stageW, stageH, cx, cy, yaw: oyaw };
+  const key = [
+    state.activeMap || '',
+    state.lastStatus && state.lastStatus.mode === 'mapping' ? 'live' : 'map',
+    map.width, map.height, map.resolution,
+    (map.origin || []).join(','),
+  ].join('|');
+  const prev = state.mapView;
+  const same = Boolean(prev && prev.key === key && !reset);
+  state.mapView = {
+    scale: fitScale,
+    stageW: fitW,
+    stageH: fitH,
+    cx,
+    cy,
+    yaw: oyaw,
+    zoom: same ? prev!.zoom : 1,
+    panX: same ? prev!.panX : 0,
+    panY: same ? prev!.panY : 0,
+    fitScale,
+    widthM,
+    heightM,
+    wrapW,
+    wrapH,
+    key,
+  };
+  updateMapGeometry();
   placeMarkers();
 }
 
@@ -249,6 +330,8 @@ export function renderMap(map) {
     $('goalbar').hidden = true;
     text('map-name', '/live');
     if (!map) {
+      state.mapView = null;
+      $('mapwrap').style.height = '';
       img.hidden = true;
       stage.hidden = true;
       empty.hidden = false;
@@ -284,10 +367,12 @@ export function renderMap(map) {
   }
   if (!map) {
     state.activeMap = null;
+    state.mapView = null;
     state.target = null;
     state.drag = null;
     state.poseTarget = null;
     state.poseMode = false;
+    $('mapwrap').style.height = '';
     delete img.dataset.map;
     img.hidden = true;
     stage.hidden = true;
@@ -505,7 +590,7 @@ export function renderHint(status) {
   } else if (state.target) {
     setHint('Drag the target to adjust heading; release to send.', '', 3000);
   } else {
-    setHint('Set a waypoint on the map.', '', 3000);
+    setHint('', '', 0);
   }
 }
 

@@ -12,20 +12,13 @@
 <button class="maps-tab missions-tab" id="missions-tab" type="button">Missions</button>
 <button class="maps-tab system-tab" id="system-tab" type="button">System</button>
 <button class="maps-tab library-tab" id="library-tab" type="button">Library</button>
+<button class="maps-tab cameras-tab" id="cameras-tab" type="button">Cameras</button>
 <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
 <aside class="drawer" id="maps-drawer" aria-hidden="true">
   <div class="drawer-head">
     <h2>Maps</h2>
     <button class="btn" id="maps-close" type="button">Close</button>
   </div>
-
-  <div class="mapping-panel" id="mapping-panel" hidden>
-    <div class="mapping-title">Mapping <strong id="mapping-name"></strong></div>
-    <p class="muted" id="mapping-note">Drive with teleop. Stop saves the map and restarts navigation; use Set pose to re-localize.</p>
-    <button class="btn danger" id="mapping-stop" type="button">Stop &amp; save</button>
-  </div>
-
-  <div class="map-list" id="map-list"></div>
 
   <div class="new-map">
     <label for="new-map-name">New map</label>
@@ -37,6 +30,14 @@
     <p class="muted">Creates a new RTAB-Map database. Drive with teleop, then stop to save.</p>
   </div>
 
+  <div class="mapping-panel" id="mapping-panel" hidden>
+    <div class="mapping-title">Mapping <strong id="mapping-name"></strong></div>
+    <p class="muted" id="mapping-note">Drive with teleop. Stop saves the map and restarts navigation; use Set pose to re-localize.</p>
+    <button class="btn danger" id="mapping-stop" type="button">Stop &amp; save</button>
+  </div>
+
+  <div class="map-list" id="map-list"></div>
+
   <p class="drawer-msg" id="maps-msg"></p>
 </aside>
 <aside class="drawer" id="missions-drawer" aria-hidden="true">
@@ -44,10 +45,6 @@
     <h2>Missions</h2>
     <button class="btn" id="missions-close" type="button">Close</button>
   </div>
-
-  <p class="muted" id="missions-note">Missions are saved per map. Select a saved map before creating one.</p>
-
-  <div class="map-list" id="mission-list"></div>
 
   <div class="new-map">
     <label for="new-mission-name">New mission</label>
@@ -58,6 +55,10 @@
     </div>
     <p class="muted">Bound to the active map. Click to add a waypoint, left-drag to move it, middle-drag to rotate it, then Save.</p>
   </div>
+
+  <p class="muted" id="missions-note">Missions are saved per map. Select a saved map before creating one.</p>
+
+  <div class="map-list" id="mission-list"></div>
 
   <p class="drawer-msg" id="missions-msg"></p>
 </aside>
@@ -97,6 +98,29 @@
   <h3 class="library-section">Missions</h3>
   <div class="map-list" id="library-list"></div>
   <p class="drawer-msg" id="library-msg"></p>
+</aside>
+<aside class="drawer" id="cameras-drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Cameras</h2>
+    <button class="btn" id="cameras-close" type="button">Close</button>
+  </div>
+
+  <form class="new-map camera-form" id="camera-form">
+    <label for="camera-new-name">Camera</label>
+    <div class="new-map-row">
+      <input id="camera-new-name" type="text" maxlength="40"
+             placeholder="front camera" autocomplete="off" spellcheck="false">
+      <button class="btn primary" id="camera-save-btn" type="submit">Add camera</button>
+    </div>
+    <label for="camera-new-url">Stream URL</label>
+    <input id="camera-new-url" type="text"
+           placeholder="rtsp://user:pass@host:554/stream=0" autocomplete="off" spellcheck="false">
+    <button class="btn" id="camera-cancel-edit" type="button" hidden>Cancel edit</button>
+  </form>
+
+  <p class="muted" id="cameras-note">Cameras for the active robot.</p>
+  <div class="map-list" id="camera-list"></div>
+  <p class="drawer-msg" id="cameras-msg"></p>
 </aside>
 <div class="robot-backdrop" id="robot-backdrop" hidden></div>
 <div class="robot-dialog" id="robot-dialog" role="dialog" aria-modal="true" aria-labelledby="robot-title" hidden>
@@ -139,7 +163,7 @@
   </header>
 
   <section class="grid">
-    <article class="card">
+    <article class="card pose-card">
       <h2>Pose</h2>
       <div class="big">
         <span id="pose-x">—</span><span class="unit">m</span>
@@ -149,7 +173,7 @@
       <div class="row"><span>yaw</span><strong id="pose-yaw">—</strong></div>
     </article>
 
-    <article class="card">
+    <article class="card status-card">
       <h2>Status</h2>
       <div class="row"><span>localized</span><strong id="localized">—</strong></div>
       <div class="row"><span>nav2</span><strong id="nav2">—</strong></div>
@@ -170,7 +194,7 @@
           <button id="video-toggle-btn" class="btn" type="button">Show camera</button>
         </span>
       </h2>
-      <div class="mapwrap">
+      <div class="mapwrap" id="mapwrap">
         <span class="map-empty" id="map-empty">no map</span>
         <div class="map-stage" id="map-stage" hidden>
           <img id="map-img" alt="map preview">
@@ -213,7 +237,7 @@
     </article>
 
     <article class="card videocard" id="video-card" hidden>
-      <h2>Camera</h2>
+      <h2>Camera <span class="muted" id="camera-name"></span></h2>
       <div class="videowrap">
         <iframe id="camera-frame" title="Live camera" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>
       </div>

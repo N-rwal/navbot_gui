@@ -438,7 +438,7 @@ export function closeLibraryDrawer(): void {
   state.libraryOpen = false;
   $('library-drawer').classList.remove('open');
   $('library-drawer').setAttribute('aria-hidden', 'true');
-  if (!state.mapsOpen && !state.missionsOpen && !state.systemOpen) {
+  if (!state.mapsOpen && !state.missionsOpen && !state.systemOpen && !state.camerasOpen) {
     $('drawer-backdrop').hidden = true;
   }
 }
