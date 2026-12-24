@@ -3,3 +3,6 @@ dist/
 .vite/
 *.local
 .env
+
+__pycache__/
+*.pyc
