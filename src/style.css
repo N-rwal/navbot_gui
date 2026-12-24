@@ -441,6 +441,15 @@ footer {
   margin-bottom: 12px;
 }
 
+.library-section {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .mission-row.selected { border-color: rgba(122, 162, 247, 0.65); }
 
 .mission-row.active { border-color: rgba(246, 173, 85, 0.65); }

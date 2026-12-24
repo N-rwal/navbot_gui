@@ -90,8 +90,11 @@
     <button class="btn" id="library-close" type="button">Close</button>
   </div>
 
-  <p class="muted" id="library-note">Central mission library. Pull missions from the active robot, or push a stored mission to it when its map exists there.</p>
+  <p class="muted" id="library-note">Central map &amp; mission library. Pull maps and missions from the active robot, then push a stored map to another robot when it is missing; missions stay bound to their map.</p>
   <button class="btn primary" id="library-pull-btn" type="button">Pull from robot</button>
+  <h3 class="library-section">Maps</h3>
+  <div class="map-list" id="library-map-list"></div>
+  <h3 class="library-section">Missions</h3>
   <div class="map-list" id="library-list"></div>
   <p class="drawer-msg" id="library-msg"></p>
 </aside>

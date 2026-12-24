@@ -3,6 +3,23 @@ import { getJSON } from './api';
 import { state } from './state';
 import { getActiveRobot } from './robots';
 import { refreshMissions } from './missions';
+import { refreshMaps } from './maps';
+
+interface LibraryMap {
+  name: string;
+  hash: string;
+  source_robot_id: number | null;
+  source_robot_name: string | null;
+  size_bytes: number;
+  has_db: boolean;
+  width?: number;
+  height?: number;
+  resolution?: number;
+  origin?: number[];
+  negate?: boolean;
+  created_at: number;
+  updated_at: number;
+}
 
 interface LibraryMission {
   name: string;
@@ -24,6 +41,7 @@ interface RobotMap {
   name: string;
 }
 
+let libraryMaps: LibraryMap[] = [];
 let library: LibraryMission[] = [];
 let robotMissions = new Map<string, RobotMission>();
 let robotMaps = new Set<string>();
@@ -54,6 +72,17 @@ function showMsg(text: string, bad = false): void {
   msg.className = 'drawer-msg' + (bad ? ' bad' : '');
 }
 
+function fmtBytes(value: number): string {
+  const size = Number(value) || 0;
+  if (size >= 1024 * 1024) return (size / (1024 * 1024)).toFixed(1) + ' MB';
+  if (size >= 1024) return Math.round(size / 1024) + ' KB';
+  return size + ' B';
+}
+
+function mapPath(name: string): string {
+  return name.split('/').map(encodeURIComponent).join('/');
+}
+
 function fmtTime(sec: number): string {
   const date = new Date(Number(sec) * 1000);
   if (Number.isNaN(date.getTime())) return '—';
@@ -69,6 +98,76 @@ function updatePullButton(): void {
   }
   pull.textContent = 'Pull from ' + activeRobotName;
   pull.disabled = busy || !robotOnline;
+}
+
+function renderLibraryMaps(): void {
+  const list = $('library-map-list');
+  list.replaceChildren();
+  if (!libraryMaps.length) {
+    const empty = document.createElement('p');
+    empty.className = 'robot-empty';
+    empty.textContent = activeRobotId === null
+      ? 'No maps in library. Select a robot, then pull its maps.'
+      : 'No maps in library — pull maps from the active robot.';
+    list.append(empty);
+    return;
+  }
+  for (const map of libraryMaps) {
+    const onRobot = robotMaps.has(map.name);
+    const row = document.createElement('div');
+    row.className = 'map-row';
+
+    const head = document.createElement('div');
+    head.className = 'map-row-head';
+    const name = document.createElement('span');
+    name.className = 'map-row-name';
+    name.textContent = map.name;
+    const badge = document.createElement('span');
+    if (activeRobotId === null) {
+      badge.className = 'badge';
+      badge.textContent = 'library';
+    } else if (!robotOnline) {
+      badge.className = 'badge bad';
+      badge.textContent = 'robot offline';
+    } else if (onRobot) {
+      badge.className = 'badge active';
+      badge.textContent = 'on robot';
+    } else {
+      badge.className = 'badge';
+      badge.textContent = 'not on robot';
+    }
+    head.append(name, badge);
+
+    const meta = document.createElement('div');
+    meta.className = 'map-row-meta';
+    const parts: string[] = [];
+    if (map.width && map.height) {
+      parts.push(map.width + '×' + map.height +
+        (map.resolution ? ' @ ' + map.resolution + ' m/px' : ''));
+    }
+    parts.push(fmtBytes(map.size_bytes));
+    if (map.source_robot_name) parts.push('from ' + map.source_robot_name);
+    parts.push(fmtTime(map.updated_at));
+    meta.textContent = parts.join(' · ');
+
+    const actions = document.createElement('div');
+    actions.className = 'map-row-actions';
+    const push = button('Push', 'primary', () => pushMap(map),
+      busy || activeRobotId === null || !robotOnline || onRobot);
+    if (activeRobotId !== null && robotOnline && onRobot) {
+      push.title = 'Map already exists on the active robot (not overwritten)';
+    }
+    actions.append(push);
+    actions.append(button('Remove', 'danger', () => removeMap(map), busy));
+
+    row.append(head, meta, actions);
+    list.append(row);
+  }
+}
+
+function renderLibrary(): void {
+  renderLibraryMaps();
+  renderLibraryList();
 }
 
 function renderLibraryList(): void {
@@ -144,9 +243,14 @@ async function refreshLibrary(): Promise<void> {
   const errors: string[] = [];
 
   try {
-    const data = await gatewayJson('/api/v1/library/missions');
-    library = Array.isArray(data.missions) ? data.missions : [];
+    const [mapsData, missionsData] = await Promise.all([
+      gatewayJson('/api/v1/library/maps'),
+      gatewayJson('/api/v1/library/missions'),
+    ]);
+    libraryMaps = Array.isArray(mapsData.maps) ? mapsData.maps : [];
+    library = Array.isArray(missionsData.missions) ? missionsData.missions : [];
   } catch (error) {
+    libraryMaps = [];
     library = [];
     errors.push('Library unavailable: ' + error.message);
   }
@@ -168,7 +272,7 @@ async function refreshLibrary(): Promise<void> {
   }
 
   updatePullButton();
-  renderLibraryList();
+  renderLibrary();
   if (errors.length) showMsg(errors.join(' · '), true);
 }
 
@@ -181,18 +285,80 @@ async function pullFromRobot(): Promise<void> {
   }
   busy = true;
   updatePullButton();
-  renderLibraryList();
-  showMsg('Pulling missions from ' + robot.name + '…');
+  renderLibrary();
+  showMsg('Pulling maps and missions from ' + robot.name + '…');
   let text = '';
   let bad = false;
   try {
-    const data = await gatewayJson('/api/v1/library/missions/pull/' + robot.id, {
-      method: 'POST',
-    });
-    text = 'Pulled from ' + robot.name + ': ' + data.added + ' added, ' +
-      data.updated + ' updated, ' + data.unchanged + ' unchanged.';
+    const mapData = await gatewayJson(
+      '/api/v1/library/maps/pull/' + robot.id, { method: 'POST' });
+    const missionData = await gatewayJson(
+      '/api/v1/library/missions/pull/' + robot.id, { method: 'POST' });
+    text = 'Pulled from ' + robot.name + ': maps ' + mapData.added + ' added, ' +
+      mapData.updated + ' updated, ' + mapData.unchanged + ' unchanged; ' +
+      'missions ' + missionData.added + ' added, ' +
+      missionData.updated + ' updated, ' + missionData.unchanged + ' unchanged.';
+    if (Array.isArray(mapData.errors) && mapData.errors.length) {
+      text += ' Map errors: ' + mapData.errors.join('; ');
+      bad = true;
+    }
   } catch (error) {
     text = 'Pull failed: ' + error.message;
+    bad = true;
+  } finally {
+    busy = false;
+  }
+  await refreshLibrary();
+  showMsg(text, bad);
+}
+
+async function pushMap(map: LibraryMap): Promise<void> {
+  if (busy) return;
+  const robot = getActiveRobot();
+  if (!robot) {
+    showMsg('Select a robot first', true);
+    return;
+  }
+  busy = true;
+  updatePullButton();
+  renderLibrary();
+  showMsg('Pushing ' + map.name + ' to ' + robot.name + '…');
+  let text = '';
+  let bad = false;
+  try {
+    await gatewayJson(
+      '/api/v1/library/maps/' + mapPath(map.name) + '/push/' + robot.id,
+      { method: 'POST' },
+    );
+    text = 'Pushed map ' + map.name + ' to ' + robot.name + '.';
+    await refreshMaps(true).catch(() => {});
+  } catch (error) {
+    text = 'Push failed: ' + error.message;
+    bad = true;
+  } finally {
+    busy = false;
+  }
+  await refreshLibrary();
+  showMsg(text, bad);
+}
+
+async function removeMap(map: LibraryMap): Promise<void> {
+  if (busy) return;
+  if (!window.confirm('Remove map "' + map.name + '" from the central library?')) {
+    return;
+  }
+  busy = true;
+  updatePullButton();
+  renderLibrary();
+  let text = 'Removed ' + map.name + ' from the library.';
+  let bad = false;
+  try {
+    await gatewayJson(
+      '/api/v1/library/maps/' + mapPath(map.name),
+      { method: 'DELETE' },
+    );
+  } catch (error) {
+    text = 'Remove failed: ' + error.message;
     bad = true;
   } finally {
     busy = false;
@@ -210,7 +376,7 @@ async function pushMission(mission: LibraryMission): Promise<void> {
   }
   busy = true;
   updatePullButton();
-  renderLibraryList();
+  renderLibrary();
   showMsg('Pushing ' + mission.name + ' to ' + robot.name + '…');
   let text = '';
   let bad = false;
@@ -239,7 +405,7 @@ async function removeMission(mission: LibraryMission): Promise<void> {
   }
   busy = true;
   updatePullButton();
-  renderLibraryList();
+  renderLibrary();
   let text = 'Removed ' + mission.name + ' from the library.';
   let bad = false;
   try {
@@ -264,7 +430,7 @@ export async function openLibraryDrawer(): Promise<void> {
   $('drawer-backdrop').hidden = false;
   showMsg('');
   updatePullButton();
-  renderLibraryList();
+  renderLibrary();
   await refreshLibrary();
 }
 

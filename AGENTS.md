@@ -45,9 +45,13 @@ nginx on PVE CT 120 `navui` (`10.10.0.50`).
   env `NAVUI_DB/NAVUI_HOST/NAVUI_PORT`). The DB is seeded with `drone`
   (`http://rpi5.home.arpa:8080`) and `radxa` (`http://radxa-cubie-a7s.home.arpa:8080`
   with Basic creds stored server-side); agent auth/CORS no longer matter to the
-  browser. Central mission library is implemented in `library_missions` (pull
-  from robot, push if bound map exists on target); maps are still robot-local
-  (no map blob sync yet). Robot-side CRUD otherwise goes through the proxy.
+  browser. Library: `library_maps` + content-addressed blobs under
+  `/var/lib/navui/blobs/maps/<hash>.tar.gz` (pull bundles from robot via
+  `GET /api/v1/maps/<name>/bundle`, push via PUT only if map absent) and
+  `library_missions` (pull/push; push requires bound map on target). Map delete
+  refuses if library missions use it. Robot map bundle endpoints live in
+  `navbot_docker` `core/agent` + core/scripts/navbot-moded.py. Robot CRUD goes
+  through the proxy.
 - Do not commit/deploy unrelated dirty work without checking; the working tree
   often has WIP (e.g. system drawer).
 - Gateway deploy: push `server/navui_gateway.py` to

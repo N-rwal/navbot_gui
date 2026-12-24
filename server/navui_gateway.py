@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import math
 import os
 import re
 import sqlite3
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -23,6 +25,8 @@ PORT = int(os.environ.get("NAVUI_PORT", "8090"))
 PROXY_TIMEOUT = float(os.environ.get("NAVUI_PROXY_TIMEOUT", "60"))
 PROBE_TIMEOUT = float(os.environ.get("NAVUI_PROBE_TIMEOUT", "3"))
 MAX_BODY = int(os.environ.get("NAVUI_MAX_BODY", str(16 * 1024 * 1024)))
+BLOBS_DIR = Path(os.environ.get("NAVUI_BLOBS_DIR") or str(Path(DB_PATH).parent / "blobs"))
+MAX_MAP_BUNDLE_BYTES = int(os.environ.get("NAVUI_MAX_MAP_BUNDLE", str(200 * 1024 * 1024)))
 
 PROXY_RE = re.compile(r"^/api/v1/robots/(\d+)/proxy(?:/(.*))?$")
 ROBOT_RE = re.compile(r"^/api/v1/robots/(\d+)$")
@@ -30,6 +34,10 @@ LIB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 LIB_MISSION_RE = re.compile(r"^/api/v1/library/missions/([a-z0-9][a-z0-9_-]{0,39})$")
 PULL_MISSIONS_RE = re.compile(r"^/api/v1/library/missions/pull/(\d+)$")
 PUSH_MISSION_RE = re.compile(r"^/api/v1/library/missions/([a-z0-9][a-z0-9_-]{0,39})/push/(\d+)$")
+MAP_NAME_RE = re.compile(r"^maps/[a-z0-9][a-z0-9_-]{0,39}$")
+LIB_MAP_RE = re.compile(r"^/api/v1/library/maps/(.+)$")
+PULL_MAPS_RE = re.compile(r"^/api/v1/library/maps/pull/(\d+)$")
+PUSH_MAP_RE = re.compile(r"^/api/v1/library/maps/(.+)/push/(\d+)$")
 
 
 def db_connect() -> sqlite3.Connection:
@@ -41,6 +49,8 @@ def db_connect() -> sqlite3.Connection:
 def init_db() -> None:
     if DB_PATH != ":memory:":
         Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+        BLOBS_DIR.mkdir(parents=True, exist_ok=True)
+        (BLOBS_DIR / "maps").mkdir(parents=True, exist_ok=True)
     with db_connect() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(
@@ -55,6 +65,21 @@ def init_db() -> None:
                 token TEXT NOT NULL DEFAULT '',
                 meta TEXT NOT NULL DEFAULT '{}',
                 enabled INTEGER NOT NULL DEFAULT 1,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS library_maps (
+                name TEXT PRIMARY KEY,
+                hash TEXT NOT NULL,
+                source_robot_id INTEGER,
+                source_robot_name TEXT,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                has_db INTEGER NOT NULL DEFAULT 0,
+                meta_json TEXT NOT NULL DEFAULT '{}',
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL
             )
@@ -152,6 +177,92 @@ def public_robot(row: sqlite3.Row) -> dict:
         "auth": has_auth,
         "meta": meta,
     }
+
+
+def map_files_digest(files: dict[str, bytes]) -> str:
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        data = files[name]
+        digest.update(name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(hashlib.sha256(data).digest())
+    return digest.hexdigest()
+
+
+def read_map_bundle(data: bytes) -> tuple[dict, dict[str, bytes], str]:
+    if not data or len(data) > MAX_MAP_BUNDLE_BYTES:
+        raise ValueError("map bundle size is invalid")
+    files: dict[str, bytes] = {}
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            for member in tf.getmembers():
+                if not member.isfile():
+                    continue
+                fname = member.name
+                if (not fname or "/" in fname or "\\" in fname or
+                        fname.startswith(".") or fname in (".", "..")):
+                    raise ValueError("unsafe filename in map bundle")
+                if member.size < 0 or member.size > MAX_MAP_BUNDLE_BYTES:
+                    raise ValueError("map file too large")
+                handle = tf.extractfile(member)
+                if handle is None:
+                    raise ValueError("invalid map bundle file")
+                files[fname] = handle.read()
+    except tarfile.TarError as exc:
+        raise ValueError(f"invalid map bundle: {exc}") from exc
+    manifest_raw = files.pop("manifest.json", None)
+    if manifest_raw is None:
+        raise ValueError("map bundle missing manifest")
+    try:
+        manifest = json.loads(manifest_raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("invalid map manifest") from exc
+    if not isinstance(manifest, dict) or manifest.get("format") != 1:
+        raise ValueError("unsupported map manifest")
+    if not files:
+        raise ValueError("map bundle has no files")
+    digest = map_files_digest(files)
+    if manifest.get("hash") != digest:
+        raise ValueError("map bundle hash mismatch")
+    return manifest, files, digest
+
+
+def map_blob_path(digest: str) -> Path:
+    return BLOBS_DIR / "maps" / (digest + ".tar.gz")
+
+
+def write_map_blob(digest: str, data: bytes) -> Path:
+    path = map_blob_path(digest)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file():
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, path)
+    return path
+
+
+def public_library_map(row: sqlite3.Row) -> dict:
+    try:
+        meta = json.loads(row["meta_json"] or "{}")
+        if not isinstance(meta, dict):
+            meta = {}
+    except Exception:
+        meta = {}
+    item = {
+        "name": row["name"],
+        "hash": row["hash"],
+        "source_robot_id": row["source_robot_id"],
+        "source_robot_name": row["source_robot_name"],
+        "size_bytes": row["size_bytes"],
+        "has_db": bool(row["has_db"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    for key in ("width", "height", "resolution", "origin", "negate"):
+        if key in meta:
+            item[key] = meta[key]
+    return item
 
 
 def clean_waypoints(raw: object) -> list[dict]:
@@ -352,6 +463,46 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self.send_json(405, {"detail": "Method not allowed"})
             return
 
+        if path == "/api/v1/library/maps":
+            if method == "GET":
+                self.list_library_maps()
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
+        match = PULL_MAPS_RE.match(path)
+        if match:
+            if method == "POST":
+                self.pull_library_maps(int(match.group(1)))
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
+        match = PUSH_MAP_RE.match(path)
+        if match:
+            map_name, robot_id = match.group(1), int(match.group(2))
+            if method == "POST" and MAP_NAME_RE.fullmatch(map_name):
+                self.push_library_map(map_name, robot_id)
+            elif method == "POST":
+                self.send_json(400, {"detail": "Invalid map name"})
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
+        match = LIB_MAP_RE.match(path)
+        if match:
+            map_name = match.group(1)
+            if not MAP_NAME_RE.fullmatch(map_name):
+                self.send_json(400, {"detail": "Invalid map name"})
+                return
+            if method == "GET":
+                self.get_library_map(map_name)
+            elif method == "DELETE":
+                self.delete_library_map(map_name)
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
         match = PULL_MISSIONS_RE.match(path)
         if match:
             if method == "POST":
@@ -491,6 +642,249 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self.send_json(404, {"detail": "Robot not found"})
             return
         self.send_json(200, {"ok": True})
+
+    def list_library_maps(self) -> None:
+        with db_connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM library_maps ORDER BY name"
+            ).fetchall()
+        self.send_json(
+            200, {"maps": [public_library_map(row) for row in rows]}
+        )
+
+    def get_library_map(self, name: str) -> None:
+        with db_connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM library_maps WHERE name = ?", (name,)
+            ).fetchone()
+        if not row:
+            self.send_json(404, {"detail": "Map not found"})
+            return
+        self.send_json(200, public_library_map(row))
+
+    def delete_library_map(self, name: str) -> None:
+        with db_connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM library_maps WHERE name = ?", (name,)
+            ).fetchone()
+            if not row:
+                self.send_json(404, {"detail": "Map not found"})
+                return
+            users = conn.execute(
+                "SELECT name FROM library_missions WHERE map_name = ? ORDER BY name",
+                (name,),
+            ).fetchall()
+            if users:
+                self.send_json(
+                    409,
+                    {
+                        "detail": "Library missions use this map: " +
+                                  ", ".join(item["name"] for item in users),
+                    },
+                )
+                return
+            conn.execute("DELETE FROM library_maps WHERE name = ?", (name,))
+            conn.commit()
+            remaining = conn.execute(
+                "SELECT COUNT(*) AS n FROM library_maps WHERE hash = ?",
+                (row["hash"],),
+            ).fetchone()["n"]
+        if not remaining:
+            try:
+                map_blob_path(row["hash"]).unlink()
+            except OSError:
+                pass
+        self.send_json(200, {"ok": True})
+
+    def pull_library_maps(self, robot_id: int) -> None:
+        with db_connect() as conn:
+            robot = conn.execute(
+                "SELECT * FROM robots WHERE id = ?", (robot_id,)
+            ).fetchone()
+        if not robot:
+            self.send_json(404, {"detail": "Robot not found"})
+            return
+        try:
+            status, _headers, data = robot_request(
+                robot, "GET", "/api/v1/maps",
+                headers={"Accept": "application/json"},
+            )
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Robot unreachable: {exc}"})
+            return
+        if status != 200:
+            detail = json_detail(data, f"HTTP {status}")
+            self.send_json(502, {"detail": "Robot maps failed: " + detail})
+            return
+        try:
+            maps = json.loads(data.decode("utf-8")).get("maps", [])
+            if not isinstance(maps, list):
+                raise ValueError("maps list missing")
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Invalid robot map list: {exc}"})
+            return
+
+        added = updated = unchanged = 0
+        errors: list[str] = []
+        for item in maps:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            if not isinstance(name, str) or not MAP_NAME_RE.fullmatch(name):
+                continue
+            try:
+                status, _headers, bundle = robot_request(
+                    robot, "GET",
+                    "/api/v1/maps/" + quote(name, safe="/") + "/bundle",
+                    headers={"Accept": "application/gzip"},
+                )
+            except Exception as exc:
+                errors.append(f"{name}: {exc}")
+                continue
+            if status != 200:
+                errors.append(
+                    f"{name}: " + json_detail(bundle, f"HTTP {status}"))
+                continue
+            try:
+                manifest, files, digest = read_map_bundle(bundle)
+                if manifest.get("name") != name:
+                    raise ValueError("bundle name mismatch")
+            except ValueError as exc:
+                errors.append(f"{name}: {exc}")
+                continue
+            write_map_blob(digest, bundle)
+            meta = {
+                key: item.get(key)
+                for key in ("width", "height", "resolution", "origin", "negate")
+                if key in item
+            }
+            has_db = int(any(fname.endswith(".db") for fname in files))
+            now = time.time()
+            with db_connect() as conn:
+                old = conn.execute(
+                    "SELECT hash FROM library_maps WHERE name = ?", (name,)
+                ).fetchone()
+                if old and old["hash"] == digest:
+                    unchanged += 1
+                    continue
+                meta_json = json.dumps(meta, separators=(",", ":"))
+                if old:
+                    conn.execute(
+                        "UPDATE library_maps SET hash = ?, source_robot_id = ?, source_robot_name = ?, size_bytes = ?, has_db = ?, meta_json = ?, updated_at = ? WHERE name = ?",
+                        (digest, robot["id"], robot["name"], len(bundle), has_db, meta_json, now, name),
+                    )
+                    updated += 1
+                else:
+                    conn.execute(
+                        "INSERT INTO library_maps (name, hash, source_robot_id, source_robot_name, size_bytes, has_db, meta_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (name, digest, robot["id"], robot["name"], len(bundle), has_db, meta_json, now, now),
+                    )
+                    added += 1
+                conn.commit()
+        with db_connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM library_maps ORDER BY name"
+            ).fetchall()
+        self.send_json(
+            200,
+            {
+                "robot": {"id": robot["id"], "name": robot["name"]},
+                "added": added,
+                "updated": updated,
+                "unchanged": unchanged,
+                "errors": errors,
+                "maps": [public_library_map(row) for row in rows],
+            },
+        )
+
+    def push_library_map(self, name: str, robot_id: int) -> None:
+        with db_connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM library_maps WHERE name = ?", (name,)
+            ).fetchone()
+            robot = conn.execute(
+                "SELECT * FROM robots WHERE id = ?", (robot_id,)
+            ).fetchone()
+        if not row:
+            self.send_json(404, {"detail": "Map not found"})
+            return
+        if not robot:
+            self.send_json(404, {"detail": "Robot not found"})
+            return
+        blob = map_blob_path(row["hash"])
+        if not blob.is_file():
+            self.send_json(500, {"detail": "Stored map bundle is missing"})
+            return
+        try:
+            bundle = blob.read_bytes()
+            manifest, _files, digest = read_map_bundle(bundle)
+            if manifest.get("name") != name or digest != row["hash"]:
+                raise ValueError("stored map bundle mismatch")
+        except Exception as exc:
+            self.send_json(500, {"detail": f"Invalid stored map bundle: {exc}"})
+            return
+        try:
+            status, _headers, data = robot_request(
+                robot, "GET", "/api/v1/maps",
+                headers={"Accept": "application/json"},
+            )
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Robot unreachable: {exc}"})
+            return
+        if status != 200:
+            detail = json_detail(data, f"HTTP {status}")
+            self.send_json(502, {"detail": "Robot maps failed: " + detail})
+            return
+        try:
+            maps = json.loads(data.decode("utf-8")).get("maps", [])
+            map_names = {
+                item.get("name") for item in maps if isinstance(item, dict)
+            }
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Invalid robot map list: {exc}"})
+            return
+        if name in map_names:
+            self.send_json(
+                409,
+                {
+                    "detail": f"Map {name} already exists on {robot['name']} "
+                              "(not overwritten)",
+                    "map_exists": True,
+                },
+            )
+            return
+        try:
+            status, _headers, data = robot_request(
+                robot, "PUT",
+                "/api/v1/maps/" + quote(name, safe="/") + "/bundle",
+                body=bundle,
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/gzip",
+                },
+                timeout=max(PROXY_TIMEOUT, 120),
+            )
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Robot unreachable: {exc}"})
+            return
+        if status not in (200, 201):
+            code = status if 400 <= status < 500 else 502
+            detail = json_detail(data, f"HTTP {status}")
+            self.send_json(code, {"detail": "Robot rejected map: " + detail})
+            return
+        try:
+            saved = json.loads(data.decode("utf-8"))
+        except Exception:
+            saved = {"name": name, "hash": row["hash"]}
+        self.send_json(
+            200,
+            {
+                "ok": True,
+                "map": {"name": name, "hash": row["hash"]},
+                "robot": {"id": robot["id"], "name": robot["name"]},
+                "result": saved,
+            },
+        )
 
     def list_library_missions(self) -> None:
         with db_connect() as conn:
