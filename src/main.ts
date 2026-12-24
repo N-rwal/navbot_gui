@@ -9,6 +9,8 @@ import { openMissionsDrawer, closeMissionsDrawer, createMission, undoMissionWayp
 import { togglePlacing, togglePose, clearTarget, cancelGoal } from './goal';
 import { initEditor } from './editor';
 import { initCamera } from './camera';
+import { openSystemDrawer, closeSystemDrawer, renderSystemDrawer, initSystem } from './system';
+import { initRobots } from './robots';
 
 let inFlight = false;
 
@@ -83,6 +85,7 @@ export function render(status, latency) {
   placeMarkers();
   renderMapDrawer(status);
   renderMissionDrawer(false);
+  renderSystemDrawer(status);
 
   text('updated', 'updated ' + new Date().toLocaleTimeString());
   document.body.classList.remove('stale');
@@ -115,23 +118,32 @@ export async function tick() {
 // event wiring
 initEditor();
 initCamera();
+initSystem();
 $('pose-btn').addEventListener('click', togglePose);
 $('place-btn').addEventListener('click', togglePlacing);
 $('clear-btn').addEventListener('click', clearTarget);
 $('cancel-btn').addEventListener('click', cancelGoal);
 $('maps-tab').addEventListener('click', () => {
   if (state.missionsOpen) closeMissionsDrawer();
+  if (state.systemOpen) closeSystemDrawer();
   openDrawer();
 });
 $('maps-close').addEventListener('click', closeDrawer);
 $('missions-tab').addEventListener('click', () => {
   if (state.mapsOpen) closeDrawer();
+  if (state.systemOpen) closeSystemDrawer();
   openMissionsDrawer();
+});
+$('system-tab').addEventListener('click', () => {
+  if (state.mapsOpen) closeDrawer();
+  if (state.missionsOpen) closeMissionsDrawer();
+  openSystemDrawer();
 });
 $('missions-close').addEventListener('click', closeMissionsDrawer);
 $('drawer-backdrop').addEventListener('click', () => {
   closeDrawer();
   closeMissionsDrawer();
+  closeSystemDrawer();
 });
 $('new-map-btn').addEventListener('click', createMap);
 $('new-map-name').addEventListener('keydown', (event) => {
@@ -155,6 +167,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     if (state.mapsOpen) closeDrawer();
     if (state.missionsOpen) closeMissionsDrawer();
+    if (state.systemOpen) closeSystemDrawer();
   }
 });
 window.addEventListener('resize', layoutMapStage);
@@ -163,5 +176,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 setTick(tick);
-refreshMaps(true);
-refreshMissions(true).finally(tick);
+initRobots().finally(() => {
+  refreshMaps(true);
+  refreshMissions(true).finally(tick);
+});

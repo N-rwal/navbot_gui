@@ -12,7 +12,7 @@ FROM nginx:stable-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 
-ENV NAVBOT_AGENT_URL=http://10.10.0.75:8080
+ENV NAVUI_GATEWAY_UPSTREAM=http://gateway:8090
 ENV NAVBOT_CAMERA_UPSTREAM=http://camera:1984
 
 EXPOSE 80

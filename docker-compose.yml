@@ -3,13 +3,26 @@ services:
     build: .
     image: navbot-gui:local
     depends_on:
+      - gateway
       - camera
     ports:
       - "${NAVUI_PORT:-8088}:80"
     environment:
-      NAVBOT_AGENT_URL: ${NAVBOT_AGENT_URL:-http://10.10.0.75:8080}
+      NAVUI_GATEWAY_UPSTREAM: ${NAVUI_GATEWAY_UPSTREAM:-http://gateway:8090}
       NAVBOT_CAMERA_UPSTREAM: ${NAVBOT_CAMERA_UPSTREAM:-http://camera:1984}
     restart: unless-stopped
+
+  gateway:
+    image: python:3.13-slim
+    command: ["python3", "/app/server/navui_gateway.py"]
+    restart: unless-stopped
+    environment:
+      NAVUI_DB: /data/navui.db
+      NAVUI_HOST: 0.0.0.0
+      NAVUI_PORT: "8090"
+    volumes:
+      - ./server:/app/server:ro
+      - navui-data:/data
 
   camera:
     image: alexxit/go2rtc:1.11.0
@@ -19,3 +32,6 @@ services:
     volumes:
       - ./docker/go2rtc-entrypoint.sh:/entrypoint.sh:ro
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
+
+volumes:
+  navui-data:

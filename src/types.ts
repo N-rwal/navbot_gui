@@ -105,6 +105,14 @@ export interface MissionRecord {
   mtime?: number | null;
 }
 
+export interface SystemInfo {
+  hostname?: string;
+  uptime_s?: number | null;
+  kernel?: string | null;
+  time?: number | null;
+  agent_version?: string | null;
+}
+
 export interface StatusResponse {
   mode?: string;
   ros_ok?: boolean;
@@ -197,6 +205,9 @@ export interface AppState {
   poseMode: boolean;
   poseTarget: TargetPose | null;
   cameraOpen: boolean;
+  systemOpen: boolean;
+  systemInfo: SystemInfo | null;
+  systemBusy: boolean;
   liveMapAt: number;
   lastMode: string | null;
 }

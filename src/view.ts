@@ -1,7 +1,7 @@
 import type { ActiveMap, MapView, StatusResponse } from './types';
 import { state, activeMapName, missionActiveNow } from './state';
-import { $, text, pill, fmt, yaw, setHidden, setHint } from './dom';
-import { previewUrl, liveMapUrl } from './api';
+import { $, text, pill, fmt, yaw, setHidden, setHint, type UiElement } from './dom';
+import { previewUrl, liveMapUrl, hasApiAuth, fetchBlobUrl } from './api';
 
 export function screenFromMapPoint(x, y) {
   const view = state.mapView;
@@ -273,11 +273,11 @@ export function renderMap(map) {
         empty.hidden = false;
         empty.textContent = 'live map unavailable';
       };
-      img.src = liveMapUrl();
+      loadMapImage(img, liveMapUrl());
       state.liveMapAt = now;
     } else if (now - state.liveMapAt > 1000) {
       state.liveMapAt = now;
-      img.src = liveMapUrl();
+      loadMapImage(img, liveMapUrl());
     }
     placeMarkers();
     return;
@@ -336,10 +336,37 @@ export function renderMap(map) {
       empty.hidden = false;
       empty.textContent = 'preview unavailable';
     };
-    img.src = previewUrl(name);
+    loadMapImage(img, previewUrl(name));
   } else if (!stage.hidden) {
     placeMarkers();
   }
+}
+
+let mapBlobUrl: string | null = null;
+let mapLoadSeq = 0;
+
+function loadMapImage(img: UiElement, url: string): void {
+  if (!hasApiAuth()) {
+    if (mapBlobUrl) {
+      URL.revokeObjectURL(mapBlobUrl);
+      mapBlobUrl = null;
+    }
+    img.src = url;
+    return;
+  }
+  const seq = ++mapLoadSeq;
+  fetchBlobUrl(url).then((blobUrl) => {
+    if (seq !== mapLoadSeq) {
+      URL.revokeObjectURL(blobUrl);
+      return;
+    }
+    const old = mapBlobUrl;
+    mapBlobUrl = blobUrl;
+    img.src = blobUrl;
+    if (old) URL.revokeObjectURL(old);
+  }).catch(() => {
+    if (seq === mapLoadSeq) img.dispatchEvent(new Event('error'));
+  });
 }
 
 export function updateGoalBar() {

@@ -24,7 +24,7 @@ export function closeMissionsDrawer() {
   state.missionsOpen = false;
   $('missions-drawer').classList.remove('open');
   $('missions-drawer').setAttribute('aria-hidden', 'true');
-  if (!state.mapsOpen) $('drawer-backdrop').hidden = true;
+  if (!state.mapsOpen && !state.systemOpen) $('drawer-backdrop').hidden = true;
 }
 
 

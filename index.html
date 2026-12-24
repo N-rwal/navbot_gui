@@ -10,6 +10,7 @@
 <body>
 <button class="maps-tab" id="maps-tab" type="button">Maps</button>
 <button class="maps-tab missions-tab" id="missions-tab" type="button">Missions</button>
+<button class="maps-tab system-tab" id="system-tab" type="button">System</button>
 <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
 <aside class="drawer" id="maps-drawer" aria-hidden="true">
   <div class="drawer-head">
@@ -59,12 +60,62 @@
 
   <p class="drawer-msg" id="missions-msg"></p>
 </aside>
+<aside class="drawer" id="system-drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>System</h2>
+    <button class="btn" id="system-close" type="button">Close</button>
+  </div>
+
+  <div class="system-rows">
+    <div class="system-row"><span>host</span><strong id="system-host">—</strong></div>
+    <div class="system-row"><span>uptime</span><strong id="system-uptime">—</strong></div>
+    <div class="system-row"><span>kernel</span><strong id="system-kernel">—</strong></div>
+    <div class="system-row"><span>agent</span><strong id="system-agent">—</strong></div>
+    <div class="system-row"><span>mode</span><strong id="system-mode">—</strong></div>
+    <div class="system-row"><span>nav2</span><strong id="system-nav2">—</strong></div>
+    <div class="system-row"><span>localized</span><strong id="system-localized">—</strong></div>
+  </div>
+
+  <div class="system-actions">
+    <h3>Power</h3>
+    <p class="muted">Powers off the host computer running navbot. Active goals, missions and mapping must be stopped first.</p>
+    <button class="btn danger" id="system-shutdown-btn" type="button">Shutdown computer</button>
+    <p class="drawer-msg" id="system-msg"></p>
+  </div>
+</aside>
+<div class="robot-backdrop" id="robot-backdrop" hidden></div>
+<div class="robot-dialog" id="robot-dialog" role="dialog" aria-modal="true" aria-labelledby="robot-title" hidden>
+  <div class="drawer-head">
+    <h2 id="robot-title">Robots</h2>
+    <button class="btn" id="robot-close" type="button">Close</button>
+  </div>
+  <div class="map-list" id="robot-list"></div>
+  <form class="robot-form" id="robot-form">
+    <label for="robot-new-name">Name</label>
+    <input id="robot-new-name" type="text" maxlength="40" placeholder="drone" autocomplete="off" spellcheck="false">
+    <label for="robot-new-url">Address</label>
+    <input id="robot-new-url" type="text" placeholder="rpi5.home.arpa or 10.10.0.88:8080" autocomplete="off" spellcheck="false">
+    <div class="robot-auth" id="robot-auth" hidden>
+      <label for="robot-new-user">Username</label>
+      <input id="robot-new-user" type="text" autocomplete="username" spellcheck="false">
+      <label for="robot-new-pass">Password</label>
+      <input id="robot-new-pass" type="password" autocomplete="current-password">
+      <label for="robot-new-token">Bearer token</label>
+      <input id="robot-new-token" type="password" autocomplete="off" spellcheck="false">
+    </div>
+    <button class="btn primary" id="robot-add-btn" type="submit">Connect</button>
+  </form>
+  <p class="drawer-msg" id="robot-msg"></p>
+</div>
 <main>
   <header class="top">
     <div class="brand">
       <span class="dot" id="conn-dot" aria-hidden="true"></span>
       <h1>navbot</h1>
-      <span class="sub">rpi5</span>
+      <button class="robot-switch" id="robot-switch" type="button" title="Switch robot">
+        <span class="robot-prefix">robot</span>
+        <span id="robot-name">…</span><span class="robot-caret">▾</span>
+      </button>
     </div>
     <div class="pills">
       <span class="pill" id="mode-pill">unknown</span>

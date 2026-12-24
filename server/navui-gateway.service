@@ -1,0 +1,24 @@
+[Unit]
+Description=navui fleet gateway (robot registry + API proxy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=navui
+Group=navui
+Environment=NAVUI_DB=/var/lib/navui/navui.db
+Environment=NAVUI_HOST=127.0.0.1
+Environment=NAVUI_PORT=8090
+ExecStart=/usr/bin/python3 /opt/navui-gateway/navui_gateway.py
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/navui
+
+[Install]
+WantedBy=multi-user.target

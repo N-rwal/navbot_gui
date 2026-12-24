@@ -35,6 +35,9 @@ export const state: AppState = {
   poseMode: false,
   poseTarget: null,
   cameraOpen: false,
+  systemOpen: false,
+  systemInfo: null,
+  systemBusy: false,
   liveMapAt: 0,
   lastMode: null,
 };

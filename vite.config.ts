@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         '/api': {
-          target: env.NAVUI_API_TARGET || 'http://10.10.0.75:8080',
+          target: env.NAVUI_API_TARGET || 'http://127.0.0.1:8090',
           changeOrigin: true,
         },
         '/cam': {
