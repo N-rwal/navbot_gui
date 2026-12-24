@@ -116,6 +116,10 @@ function updateHeader(): void {
   document.title = 'navbot · ' + (active ? active.name : 'no robot');
 }
 
+export function getActiveRobot(): Robot | null {
+  return active;
+}
+
 export async function probeRobot(robot: Robot): Promise<ProbeResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);

@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -13,7 +15,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 DB_PATH = os.environ.get("NAVUI_DB", "/var/lib/navui/navui.db")
 HOST = os.environ.get("NAVUI_HOST", "127.0.0.1")
@@ -24,6 +26,10 @@ MAX_BODY = int(os.environ.get("NAVUI_MAX_BODY", str(16 * 1024 * 1024)))
 
 PROXY_RE = re.compile(r"^/api/v1/robots/(\d+)/proxy(?:/(.*))?$")
 ROBOT_RE = re.compile(r"^/api/v1/robots/(\d+)$")
+LIB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+LIB_MISSION_RE = re.compile(r"^/api/v1/library/missions/([a-z0-9][a-z0-9_-]{0,39})$")
+PULL_MISSIONS_RE = re.compile(r"^/api/v1/library/missions/pull/(\d+)$")
+PUSH_MISSION_RE = re.compile(r"^/api/v1/library/missions/([a-z0-9][a-z0-9_-]{0,39})/push/(\d+)$")
 
 
 def db_connect() -> sqlite3.Connection:
@@ -49,6 +55,20 @@ def init_db() -> None:
                 token TEXT NOT NULL DEFAULT '',
                 meta TEXT NOT NULL DEFAULT '{}',
                 enabled INTEGER NOT NULL DEFAULT 1,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS library_missions (
+                name TEXT PRIMARY KEY,
+                map_name TEXT NOT NULL,
+                waypoints_json TEXT NOT NULL,
+                hash TEXT NOT NULL,
+                source_robot_id INTEGER,
+                source_robot_name TEXT,
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL
             )
@@ -132,6 +152,100 @@ def public_robot(row: sqlite3.Row) -> dict:
         "auth": has_auth,
         "meta": meta,
     }
+
+
+def clean_waypoints(raw: object) -> list[dict]:
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("mission needs waypoints")
+    out: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("invalid waypoint")
+        try:
+            x = float(item["x"])
+            y = float(item["y"])
+            yaw = float(item.get("yaw", 0.0))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("waypoint needs numeric x, y, yaw") from exc
+        if not all(math.isfinite(v) for v in (x, y, yaw)):
+            raise ValueError("waypoint values must be finite")
+        out.append({"x": x, "y": y, "yaw": yaw})
+    return out
+
+
+def mission_hash(name: str, map_name: str, waypoints: list[dict]) -> str:
+    canonical = json.dumps(
+        {"name": name, "map": map_name, "waypoints": waypoints},
+        sort_keys=True, separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def public_library_mission(row: sqlite3.Row, include_waypoints: bool = False) -> dict:
+    try:
+        waypoints = json.loads(row["waypoints_json"] or "[]")
+        if not isinstance(waypoints, list):
+            waypoints = []
+    except Exception:
+        waypoints = []
+    item = {
+        "name": row["name"],
+        "map": row["map_name"],
+        "waypoint_count": len(waypoints),
+        "hash": row["hash"],
+        "source_robot_id": row["source_robot_id"],
+        "source_robot_name": row["source_robot_name"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    if include_waypoints:
+        item["waypoints"] = waypoints
+    return item
+
+
+def json_detail(data: bytes, fallback: str) -> str:
+    try:
+        parsed = json.loads(data.decode("utf-8"))
+        if isinstance(parsed, dict) and parsed.get("detail"):
+            return str(parsed["detail"])
+    except Exception:
+        pass
+    return fallback
+
+
+def robot_request(
+    row: sqlite3.Row,
+    method: str,
+    path: str,
+    query: str = "",
+    body: bytes | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = PROXY_TIMEOUT,
+) -> tuple[int, dict, bytes]:
+    target = row["base_url"].rstrip("/")
+    if path:
+        target += "/" + path.lstrip("/")
+    if query:
+        target += "?" + query
+    req_headers = dict(headers or {})
+    auth = auth_header(
+        row["auth_type"], row["username"], row["password"], row["token"]
+    )
+    if auth:
+        req_headers["Authorization"] = auth
+    request = urllib.request.Request(
+        target, data=body, headers=req_headers,
+        method="GET" if method == "HEAD" else method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, dict(response.headers), response.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            data = exc.read()
+        except Exception:
+            data = b""
+        return exc.code, dict(exc.headers), data
 
 
 def probe_target(base_url: str, auth: str) -> tuple[bool, bool, str]:
@@ -227,6 +341,39 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self.update_robot(robot_id)
             elif method == "DELETE":
                 self.delete_robot(robot_id)
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
+        if path == "/api/v1/library/missions":
+            if method == "GET":
+                self.list_library_missions()
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
+        match = PULL_MISSIONS_RE.match(path)
+        if match:
+            if method == "POST":
+                self.pull_library_missions(int(match.group(1)))
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
+        match = PUSH_MISSION_RE.match(path)
+        if match:
+            if method == "POST":
+                self.push_library_mission(match.group(1), int(match.group(2)))
+            else:
+                self.send_json(405, {"detail": "Method not allowed"})
+            return
+
+        match = LIB_MISSION_RE.match(path)
+        if match:
+            if method == "GET":
+                self.get_library_mission(match.group(1))
+            elif method == "DELETE":
+                self.delete_library_mission(match.group(1))
             else:
                 self.send_json(405, {"detail": "Method not allowed"})
             return
@@ -344,6 +491,195 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self.send_json(404, {"detail": "Robot not found"})
             return
         self.send_json(200, {"ok": True})
+
+    def list_library_missions(self) -> None:
+        with db_connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM library_missions ORDER BY name"
+            ).fetchall()
+        self.send_json(
+            200, {"missions": [public_library_mission(row) for row in rows]}
+        )
+
+    def get_library_mission(self, name: str) -> None:
+        with db_connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM library_missions WHERE name = ?", (name,)
+            ).fetchone()
+        if not row:
+            self.send_json(404, {"detail": "Mission not found"})
+            return
+        self.send_json(200, public_library_mission(row, include_waypoints=True))
+
+    def delete_library_mission(self, name: str) -> None:
+        with db_connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM library_missions WHERE name = ?", (name,)
+            )
+            conn.commit()
+        if cur.rowcount == 0:
+            self.send_json(404, {"detail": "Mission not found"})
+            return
+        self.send_json(200, {"ok": True})
+
+    def pull_library_missions(self, robot_id: int) -> None:
+        with db_connect() as conn:
+            robot = conn.execute(
+                "SELECT * FROM robots WHERE id = ?", (robot_id,)
+            ).fetchone()
+        if not robot:
+            self.send_json(404, {"detail": "Robot not found"})
+            return
+        try:
+            status, _headers, data = robot_request(
+                robot, "GET", "/api/v1/missions",
+                headers={"Accept": "application/json"},
+            )
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Robot unreachable: {exc}"})
+            return
+        if status != 200:
+            detail = json_detail(data, f"HTTP {status}")
+            self.send_json(502, {"detail": "Robot missions failed: " + detail})
+            return
+        try:
+            payload = json.loads(data.decode("utf-8"))
+            missions = payload.get("missions")
+            if not isinstance(missions, list):
+                raise ValueError("missions list missing")
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Invalid robot mission list: {exc}"})
+            return
+        added = updated = unchanged = 0
+        now = time.time()
+        with db_connect() as conn:
+            for item in missions:
+                if not isinstance(item, dict):
+                    continue
+                name = item.get("name")
+                map_name = item.get("map")
+                if not isinstance(name, str) or not LIB_NAME_RE.fullmatch(name):
+                    continue
+                if not isinstance(map_name, str) or not map_name.strip():
+                    continue
+                try:
+                    waypoints = clean_waypoints(item.get("waypoints"))
+                except ValueError:
+                    continue
+                digest = mission_hash(name, map_name, waypoints)
+                old = conn.execute(
+                    "SELECT hash, map_name FROM library_missions WHERE name = ?",
+                    (name,),
+                ).fetchone()
+                if old and old["hash"] == digest and old["map_name"] == map_name:
+                    unchanged += 1
+                    continue
+                waypoints_json = json.dumps(waypoints, separators=(",", ":"))
+                if old:
+                    conn.execute(
+                        "UPDATE library_missions SET map_name = ?, waypoints_json = ?, hash = ?, source_robot_id = ?, source_robot_name = ?, updated_at = ? WHERE name = ?",
+                        (map_name, waypoints_json, digest, robot["id"], robot["name"], now, name),
+                    )
+                    updated += 1
+                else:
+                    conn.execute(
+                        "INSERT INTO library_missions (name, map_name, waypoints_json, hash, source_robot_id, source_robot_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (name, map_name, waypoints_json, digest, robot["id"], robot["name"], now, now),
+                    )
+                    added += 1
+            conn.commit()
+            rows = conn.execute(
+                "SELECT * FROM library_missions ORDER BY name"
+            ).fetchall()
+        self.send_json(
+            200,
+            {
+                "robot": {"id": robot["id"], "name": robot["name"]},
+                "added": added,
+                "updated": updated,
+                "unchanged": unchanged,
+                "missions": [public_library_mission(row) for row in rows],
+            },
+        )
+
+    def push_library_mission(self, name: str, robot_id: int) -> None:
+        with db_connect() as conn:
+            mission = conn.execute(
+                "SELECT * FROM library_missions WHERE name = ?", (name,)
+            ).fetchone()
+            robot = conn.execute(
+                "SELECT * FROM robots WHERE id = ?", (robot_id,)
+            ).fetchone()
+        if not mission:
+            self.send_json(404, {"detail": "Mission not found"})
+            return
+        if not robot:
+            self.send_json(404, {"detail": "Robot not found"})
+            return
+        try:
+            waypoints = clean_waypoints(json.loads(mission["waypoints_json"] or "[]"))
+        except Exception as exc:
+            self.send_json(500, {"detail": f"Invalid stored mission: {exc}"})
+            return
+        try:
+            status, _headers, data = robot_request(
+                robot, "GET", "/api/v1/maps",
+                headers={"Accept": "application/json"},
+            )
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Robot unreachable: {exc}"})
+            return
+        if status != 200:
+            detail = json_detail(data, f"HTTP {status}")
+            self.send_json(502, {"detail": "Robot maps failed: " + detail})
+            return
+        try:
+            maps = json.loads(data.decode("utf-8")).get("maps", [])
+            map_names = {
+                item.get("name") for item in maps if isinstance(item, dict)
+            }
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Invalid robot map list: {exc}"})
+            return
+        if mission["map_name"] not in map_names:
+            self.send_json(
+                409,
+                {
+                    "detail": f"Map {mission['map_name']} is not on {robot['name']}; "
+                              "push the map first (map sync not implemented yet)",
+                    "map_missing": True,
+                },
+            )
+            return
+        body = json.dumps(
+            {"map": mission["map_name"], "waypoints": waypoints}
+        ).encode("utf-8")
+        try:
+            status, _headers, data = robot_request(
+                robot, "PUT", "/api/v1/missions/" + quote(name, safe=""),
+                body=body,
+                headers={"Accept": "application/json", "Content-Type": "application/json"},
+            )
+        except Exception as exc:
+            self.send_json(502, {"detail": f"Robot unreachable: {exc}"})
+            return
+        if status not in (200, 201):
+            code = status if 400 <= status < 500 else 502
+            detail = json_detail(data, f"HTTP {status}")
+            self.send_json(code, {"detail": "Robot rejected mission: " + detail})
+            return
+        try:
+            saved = json.loads(data.decode("utf-8"))
+        except Exception:
+            saved = {"name": name, "map": mission["map_name"], "waypoints": waypoints}
+        self.send_json(
+            200,
+            {
+                "ok": True,
+                "mission": saved,
+                "robot": {"id": robot["id"], "name": robot["name"]},
+            },
+        )
 
     def proxy_robot(self, robot_id: int, method: str, rest: str, query: str) -> None:
         with db_connect() as conn:

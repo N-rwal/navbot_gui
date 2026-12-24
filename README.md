@@ -54,6 +54,20 @@ Addresses accept raw IPs, LAN hostnames (`http://rpi5.home.arpa:8080`) or full
 URLs; bare host gets `:8080`. If DHCP changes an address, click Connect and edit
 the prefilled form. Agents no longer need CORS for browser access.
 
+## Library (central missions)
+
+The **Library** drawer shows missions stored in the gateway SQLite
+(`library_missions`: name, bound map, waypoints, hash, source robot, timestamps).
+**Pull from <robot>** imports/updates all missions from the active robot into the
+library (idempotent by content hash). **Push** writes a stored mission to the
+active robot via `PUT /api/v1/missions/<name>`; it is refused if the mission's
+bound map is not present on that robot (`map_missing`). Mission list/push use
+the existing robot API, so no robot changes are needed. Maps are not synced to
+the central store yet (stay robot-local); map bundle sync is the next step.
+Gateway endpoints: `GET /api/v1/library/missions`, `GET/DELETE
+/api/v1/library/missions/<name>`, `POST /api/v1/library/missions/pull/<robot-id>`,
+`POST /api/v1/library/missions/<name>/push/<robot-id>`.
+
 ## Deploy
 
 Production nginx serves `/var/www/navui` and proxies `/api/` to the gateway on
@@ -72,6 +86,7 @@ mounted read-only into the `python:3.13-slim` container.
 
 - `src/main.ts` — boot, polling loop, render, event wiring
 - `src/robots.ts` — gateway robot list/editor, picker, proxy base selection
+- `src/library.ts` — central mission library drawer (pull/push/remove)
 - `src/api.ts` — typed fetch helpers and URL builders
 - `src/types.ts` — agent status/map/mission payload types
 - `src/state.ts` — shared app state and selectors

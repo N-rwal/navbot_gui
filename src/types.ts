@@ -208,6 +208,7 @@ export interface AppState {
   systemOpen: boolean;
   systemInfo: SystemInfo | null;
   systemBusy: boolean;
+  libraryOpen: boolean;
   liveMapAt: number;
   lastMode: string | null;
 }

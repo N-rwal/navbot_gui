@@ -54,7 +54,7 @@ export function closeSystemDrawer(): void {
   state.systemOpen = false;
   $('system-drawer').classList.remove('open');
   $('system-drawer').setAttribute('aria-hidden', 'true');
-  if (!state.mapsOpen && !state.missionsOpen) {
+  if (!state.mapsOpen && !state.missionsOpen && !state.libraryOpen) {
     $('drawer-backdrop').hidden = true;
   }
 }

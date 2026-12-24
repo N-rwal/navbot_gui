@@ -434,6 +434,12 @@ footer {
 
 .missions-tab { top: 232px; }
 .system-tab { top: 336px; }
+.library-tab { top: 440px; }
+
+#library-pull-btn {
+  width: 100%;
+  margin-bottom: 12px;
+}
 
 .mission-row.selected { border-color: rgba(122, 162, 247, 0.65); }
 

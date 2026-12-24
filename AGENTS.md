@@ -18,8 +18,11 @@ nginx on PVE CT 120 `navui` (`10.10.0.50`).
   browser keeps only the active robot id and talks to
   `/api/v1/robots/<id>/proxy/...`. Picker admin calls (`/api/v1/robots`
   GET/POST/PUT/DELETE) are same-origin in `src/robots.ts`.
-- State is in `src/state.ts`; drawers are `maps.ts`, `missions.ts`, `system.ts`;
-  camera iframe in `camera.ts`; rendering/edit helpers in `view.ts`/`editor.ts`.
+- State is in `src/state.ts`; drawers are `maps.ts`, `missions.ts`, `system.ts`,
+  `library.ts`; camera iframe in `camera.ts`; rendering/edit helpers in
+  `view.ts`/`editor.ts`. Library gateway calls are `/api/v1/library/missions...`
+  (not under the active-robot proxy); robot missions/maps for source/presence
+  checks go through the proxy via `getJSON`.
 
 ## Local Docker / dev
 
@@ -42,8 +45,9 @@ nginx on PVE CT 120 `navui` (`10.10.0.50`).
   env `NAVUI_DB/NAVUI_HOST/NAVUI_PORT`). The DB is seeded with `drone`
   (`http://rpi5.home.arpa:8080`) and `radxa` (`http://radxa-cubie-a7s.home.arpa:8080`
   with Basic creds stored server-side); agent auth/CORS no longer matter to the
-  browser. Maps/missions central store is not implemented yet; robot-side
-  create/update/delete still goes through the proxy.
+  browser. Central mission library is implemented in `library_missions` (pull
+  from robot, push if bound map exists on target); maps are still robot-local
+  (no map blob sync yet). Robot-side CRUD otherwise goes through the proxy.
 - Do not commit/deploy unrelated dirty work without checking; the working tree
   often has WIP (e.g. system drawer).
 - Gateway deploy: push `server/navui_gateway.py` to

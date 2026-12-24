@@ -38,6 +38,7 @@ export const state: AppState = {
   systemOpen: false,
   systemInfo: null,
   systemBusy: false,
+  libraryOpen: false,
   liveMapAt: 0,
   lastMode: null,
 };

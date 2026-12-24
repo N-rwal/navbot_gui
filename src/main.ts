@@ -10,6 +10,7 @@ import { togglePlacing, togglePose, clearTarget, cancelGoal } from './goal';
 import { initEditor } from './editor';
 import { initCamera } from './camera';
 import { openSystemDrawer, closeSystemDrawer, renderSystemDrawer, initSystem } from './system';
+import { openLibraryDrawer, closeLibraryDrawer, initLibrary } from './library';
 import { initRobots } from './robots';
 
 let inFlight = false;
@@ -119,6 +120,7 @@ export async function tick() {
 initEditor();
 initCamera();
 initSystem();
+initLibrary();
 $('pose-btn').addEventListener('click', togglePose);
 $('place-btn').addEventListener('click', togglePlacing);
 $('clear-btn').addEventListener('click', clearTarget);
@@ -126,24 +128,34 @@ $('cancel-btn').addEventListener('click', cancelGoal);
 $('maps-tab').addEventListener('click', () => {
   if (state.missionsOpen) closeMissionsDrawer();
   if (state.systemOpen) closeSystemDrawer();
+  if (state.libraryOpen) closeLibraryDrawer();
   openDrawer();
 });
 $('maps-close').addEventListener('click', closeDrawer);
 $('missions-tab').addEventListener('click', () => {
   if (state.mapsOpen) closeDrawer();
   if (state.systemOpen) closeSystemDrawer();
+  if (state.libraryOpen) closeLibraryDrawer();
   openMissionsDrawer();
 });
 $('system-tab').addEventListener('click', () => {
   if (state.mapsOpen) closeDrawer();
   if (state.missionsOpen) closeMissionsDrawer();
+  if (state.libraryOpen) closeLibraryDrawer();
   openSystemDrawer();
+});
+$('library-tab').addEventListener('click', () => {
+  if (state.mapsOpen) closeDrawer();
+  if (state.missionsOpen) closeMissionsDrawer();
+  if (state.systemOpen) closeSystemDrawer();
+  openLibraryDrawer();
 });
 $('missions-close').addEventListener('click', closeMissionsDrawer);
 $('drawer-backdrop').addEventListener('click', () => {
   closeDrawer();
   closeMissionsDrawer();
   closeSystemDrawer();
+  closeLibraryDrawer();
 });
 $('new-map-btn').addEventListener('click', createMap);
 $('new-map-name').addEventListener('keydown', (event) => {
@@ -168,6 +180,7 @@ document.addEventListener('keydown', (event) => {
     if (state.mapsOpen) closeDrawer();
     if (state.missionsOpen) closeMissionsDrawer();
     if (state.systemOpen) closeSystemDrawer();
+    if (state.libraryOpen) closeLibraryDrawer();
   }
 });
 window.addEventListener('resize', layoutMapStage);
