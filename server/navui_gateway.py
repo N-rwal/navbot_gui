@@ -1278,7 +1278,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 409,
                 {
                     "detail": f"Map {mission['map_name']} is not on {robot['name']}; "
-                              "push the map first (map sync not implemented yet)",
+                              "push the map from the Library first",
                     "map_missing": True,
                 },
             )

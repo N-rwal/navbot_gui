@@ -44,8 +44,9 @@ nginx on PVE CT 120 `navui` (`10.10.0.50`).
   (symlinked in `sites-enabled`); `nginx -t && systemctl reload nginx`.
 - CT nginx proxies `/api/` to the local gateway `127.0.0.1:8090`; `/cam/` goes
   to local go2rtc `127.0.0.1:1984`. Gateway: `/opt/navui-gateway/navui_gateway.py`,
-  systemd `navui-gateway.service`, SQLite `/var/lib/navui/navui.db` (config via
-  env `NAVUI_DB/NAVUI_HOST/NAVUI_PORT`). The DB is seeded with `drone`
+  systemd `navui-gateway.service`, SQLite `/var/lib/navui/navui.db` + blobs
+  `/var/lib/navui/blobs` (env `NAVUI_DB/NAVUI_BLOBS_DIR/NAVUI_GO2RTC_URL`). The
+  DB is seeded with `drone`
   (`http://rpi5.home.arpa:8080`) and `radxa` (`http://radxa-cubie-a7s.home.arpa:8080`
   with Basic creds stored server-side); agent auth/CORS no longer matter to the
   browser. Library: `library_maps` + content-addressed blobs under
@@ -61,8 +62,7 @@ nginx on PVE CT 120 `navui` (`10.10.0.50`).
   removes — ignore go2rtc 400 when its config is read-only). CT `/etc/go2rtc`
   has no static camera stream now; local compose points gateway at
   `http://camera:1984`.
-- Do not commit/deploy unrelated dirty work without checking; the working tree
-  often has WIP (e.g. system drawer).
+- Do not commit/deploy unrelated dirty work without checking.
 - Gateway deploy: push `server/navui_gateway.py` to
   `/opt/navui-gateway/navui_gateway.py`, `systemctl restart navui-gateway`;
   SQLite is created/migrated at startup and kept in `/var/lib/navui` (`navui` user).

@@ -106,8 +106,9 @@ Production nginx serves `/var/www/navui` and proxies `/api/` to the gateway on
 `server/navui-gateway.service`, stdlib Python + sqlite3, DB under
 `/var/lib/navui/`). Publish the contents of `dist/` to `/var/www/navui` (hashed
 JS/CSS plus `index.html`). Heavy builds can run elsewhere; CT 120 is small. On
-CT 120, `/cam/` is proxied to a local go2rtc systemd service (`127.0.0.1:1984`)
-whose camera RTSP URL lives in root/go2rtc-readable `/etc/go2rtc/go2rtc.yaml`.
+CT 120, `/cam/` is proxied to a local go2rtc systemd service (`127.0.0.1:1984`);
+camera URLs live in the gateway DB and are registered dynamically (`/etc/go2rtc`
+has no static camera stream).
 
 Local Docker (`docker compose up -d --build`) runs the same gateway service
 with SQLite in the `navui-data` named volume; the repo `server/` directory is
@@ -130,5 +131,5 @@ mounted read-only into the `python:3.13-slim` container.
 - `src/goal.ts` — single-goal/pose actions
 - `src/editor.ts` — map pointer interactions (placing, pose, mission waypoints)
 - `src/style.css` — styles imported by Vite
-- `server/navui_gateway.py` — SQLite robot registry + per-robot API proxy (stdlib)
+- `server/navui_gateway.py` — SQLite fleet DB, robot/library/camera APIs, API proxy (stdlib)
 - `server/navui-gateway.service` — systemd unit for the CT 120 gateway
